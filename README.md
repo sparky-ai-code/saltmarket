@@ -57,3 +57,7 @@ To rebuild the art:
 blender -b --factory-startup -P tools/build_assets.py -- assets/models.bin
 python tools/build_labels.py src/catalog.cpp assets/labels.png preview.png
 ```
+
+## Licence
+
+[MIT](LICENSE)
