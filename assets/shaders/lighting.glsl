@@ -16,15 +16,15 @@ vec3 sky(vec3 d, bool stars) {
     float h = max(d.y, 0.);
     vec3 c = mix(uSkyLow, uSkyTop, 1. - exp(-h * 3.2));
     float s = max(dot(d, uSunDir), 0.);
-    c += uSunCol * (.05 * pow(s, 6.) + .16 * pow(s, 60.));
+    c += uSunCol * (.05 * raise(s, 6.) + .16 * raise(s, 60.));
     if (stars) {
-        c += uSunCol * 6. * smoothstep(.99955, .9998, s);
+        c += uSunCol * 6. * ramp(.99955, .9998, s);
         if (d.y > .015) {
             vec2 q = d.xz / (d.y + .12);
             float n = fbm(q * .9 + uTime * .006), m = fbm(q * 2.6 - uTime * .004);
-            float k = smoothstep(.50, .74, n * .78 + m * .26) * smoothstep(.015, .16, d.y);
+            float k = ramp(.50, .74, n * .78 + m * .26) * ramp(.015, .16, d.y);
             c = mix(c, mix(uSkyLow * 1.05, uSunCol * .30 + uSkyTop * .5, .55), k * .85);
-            vec2 sp = d.xz / (d.y + .3) * 110., g = floor(sp); float st = step(.994, hash(g)) * smoothstep(.24, .05, length(fract(sp) - .5)) * uNight * (1. - k);
+            vec2 sp = d.xz / (d.y + .3) * 110., g = floor(sp); float st = step(.994, hash(g)) * ramp(.24, .05, length(fract(sp) - .5)) * uNight * (1. - k);
             c += st * vec3(.7, .8, 1.) * (.4 + .6 * hash(g + 3.));
         }
     }
@@ -52,25 +52,25 @@ float ceilingShadow(vec3 p, vec3 n) {
     return r / 10.;
 }
 float insideShop(vec3 p) {
-    vec3 a = smoothstep(vec3(-.02, -.5, -.02), vec3(.03, -.1, .03), p) * (1. - smoothstep(vec3(uShop.x + .0, uShop.z, uShop.y + .0), vec3(uShop.x + .08, uShop.z + .1, uShop.y + .08), p));
+    vec3 a = ramp(vec3(-.02, -.5, -.02), vec3(.03, -.1, .03), p) * (1. - ramp(vec3(uShop.x + .0, uShop.z, uShop.y + .0), vec3(uShop.x + .08, uShop.z + .1, uShop.y + .08), p));
     return a.x * a.y * a.z;
 }
 float D(float ndh, float a) { float a2 = a * a, d = ndh * ndh * (a2 - 1.) + 1.; return a2 / (3.1416 * d * d + 1e-5); }
 
 vec3 shade(vec3 pos, vec3 N, vec3 albedo, float rough, float metal, float ao) {
-    vec3 V = normalize(uEye - pos), R = reflect(-V, N);
+    vec3 V = unit(uEye - pos), R = reflect(-V, N);
     float ndv = max(dot(N, V), .001), inside = insideShop(pos + N * .05), a = max(rough * rough, .02);
     vec3 F0 = mix(vec3(.04), albedo, metal), diff = albedo * (1. - metal);
-    vec3 F = F0 + (max(vec3(1. - rough), F0) - F0) * pow(1. - ndv, 5.);
+    vec3 F = F0 + (max(vec3(1. - rough), F0) - F0) * raise(1. - ndv, 5.);
     vec3 col = vec3(0);
     float ndl = max(dot(N, uSunDir), 0.);
     if (ndl > 0.) {
         float sh = sunShadow(pos, N);
-        vec3 H = normalize(uSunDir + V); float ndh = max(dot(N, H), 0.);
+        vec3 H = unit(uSunDir + V); float ndh = max(dot(N, H), 0.);
         col += uSunCol * ndl * sh * (diff / 3.1416 * 3. + F0 * D(ndh, a) * .25);
     }
     // open sky, fading as you walk away from the windows
-    float door = inside * (1. - exp(-pos.z * .28));
+    float door = inside * (1. - exp(-max(pos.z, 0.) * .28));
     float skyAmt = mix(1., .30 * (1. - door), inside);
     vec3 amb = mix(uSkyLow * vec3(.62, .58, .52), mix(uSkyLow, uSkyTop, .45), N.y * .5 + .5);
     col += diff * amb * skyAmt * ao;
@@ -89,12 +89,12 @@ vec3 shade(vec3 pos, vec3 N, vec3 albedo, float rough, float metal, float ao) {
         col += inside * F * lamp * (.20 * (1. - rough)) * ao;
     } 
     if (uNight > .01) {
-        for (int i = 0; i < 12; i++) if (uLamps[i].w > 0.) { vec3 L = uLamps[i].xyz - pos; float d2 = dot(L, L); L /= sqrt(d2); col += (1. - inside) * diff * vec3(1., .72, .42) * uLamps[i].w * max(dot(N, L), 0.) * smoothstep(-.3, .5, L.y) / (1. + d2 * .55) * uNight; }
+        for (int i = 0; i < 12; i++) if (uLamps[i].w > 0.) { vec3 L = uLamps[i].xyz - pos; float d2 = dot(L, L); L /= sqrt(d2); col += (1. - inside) * diff * vec3(1., .72, .42) * uLamps[i].w * max(dot(N, L), 0.) * ramp(-.3, .5, L.y) / (1. + d2 * .55) * uNight; }
         // the shop glows onto the pavement
-        float sx = smoothstep(-1.5, 1.5, pos.x) * (1. - smoothstep(uShop.x - 1.5, uShop.x + 1.5, pos.x));
-        col += (1. - inside) * step(pos.z, .1) * diff * vec3(1., .80, .55) * uShopLight * uNight * sx * exp(pos.z * .42) * (.35 + .65 * max(N.y, 0.)) * .8 * step(pos.y, 3.2);
-        if (uBeam.w > 0.) { vec3 L = pos - uBeam.xyz; float d = length(L); L /= d; float cone = smoothstep(.80, .97, dot(L, uBeamDir.xyz)); col += diff * vec3(1., .93, .78) * cone * uBeam.w * max(dot(N, -L), .15) / (1. + d * d * .05); }
+        float sx = ramp(-1.5, 1.5, pos.x) * (1. - ramp(uShop.x - 1.5, uShop.x + 1.5, pos.x));
+        col += (1. - inside) * step(pos.z, .1) * diff * vec3(1., .80, .55) * uShopLight * uNight * sx * exp(min(pos.z, 0.) * .42) * (.35 + .65 * max(N.y, 0.)) * .8 * step(pos.y, 3.2);
+        if (uBeam.w > 0.) { vec3 L = pos - uBeam.xyz; float d = length(L); L /= d; float cone = ramp(.80, .97, dot(L, uBeamDir.xyz)); col += diff * vec3(1., .93, .78) * cone * uBeam.w * max(dot(N, -L), .15) / (1. + d * d * .05); }
     }
     return col;
 }
-vec3 fogged(vec3 c, vec3 pos) { float d = length(pos - uEye); return mix(c, uFog, (1. - exp(-pow(d * .0052, 1.5))) * .9); }
+vec3 fogged(vec3 c, vec3 pos) { float d = length(pos - uEye); return mix(c, uFog, (1. - exp(-raise(d * .0052, 1.5))) * .9); }

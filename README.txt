@@ -24,8 +24,10 @@ Playing with friends (up to 4, same network)
   Friends: Join a friend, type that address.
   Windows may ask to allow the game on your network. Allow private networks.
 
-Saves are in Documents\Saltmarket. Needs Windows 10 or 11 and OpenGL 4.3.
+Saves are in Documents\Saltmarket. Needs Windows 10 or 11 and OpenGL 3.3.
 If it runs slowly, choose Settings, Graphics, Fast.
+If the picture looks wrong, run "Safe mode.bat". If that does not help, send
+Documents\Saltmarket\log.txt, which names the graphics card and driver.
 
 Building from source (in the saltmarket folder)
   cmake -S . -B <short path> -G Ninja

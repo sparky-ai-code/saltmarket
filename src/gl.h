@@ -14,8 +14,8 @@
     X(GENFRAMEBUFFERS, GenFramebuffers) X(DELETEFRAMEBUFFERS, DeleteFramebuffers) X(BINDFRAMEBUFFER, BindFramebuffer) X(FRAMEBUFFERTEXTURE2D, FramebufferTexture2D) X(FRAMEBUFFERTEXTURELAYER, FramebufferTextureLayer) \
     X(CHECKFRAMEBUFFERSTATUS, CheckFramebufferStatus) X(BLITFRAMEBUFFER, BlitFramebuffer) X(DRAWBUFFER, DrawBuffer) X(READBUFFER, ReadBuffer) X(READPIXELS, ReadPixels) X(PIXELSTOREI, PixelStorei) \
     X(ENABLE, Enable) X(DISABLE, Disable) X(BLENDFUNC, BlendFunc) X(BLENDFUNCSEPARATE, BlendFuncSeparate) X(DEPTHFUNC, DepthFunc) X(DEPTHMASK, DepthMask) X(CULLFACE, CullFace) X(COLORMASK, ColorMask) \
-    X(POLYGONOFFSET, PolygonOffset) X(VIEWPORT, Viewport) X(CLEAR, Clear) X(CLEARCOLOR, ClearColor) X(DRAWARRAYS, DrawArrays) X(MULTIDRAWELEMENTSINDIRECT, MultiDrawElementsIndirect) \
-    X(GETSTRING, GetString) X(GETERROR, GetError) X(GENQUERIES, GenQueries) X(BEGINQUERY, BeginQuery) X(ENDQUERY, EndQuery) X(GETQUERYOBJECTUI64V, GetQueryObjectui64v) X(FINISH, Finish) X(QUERYCOUNTER, QueryCounter)
+    X(POLYGONOFFSET, PolygonOffset) X(VIEWPORT, Viewport) X(CLEAR, Clear) X(CLEARCOLOR, ClearColor) X(DRAWARRAYS, DrawArrays) X(DRAWELEMENTSINSTANCEDBASEVERTEX, DrawElementsInstancedBaseVertex) X(TEXBUFFER, TexBuffer) \
+    X(GETSTRING, GetString) X(GETINTEGERV, GetIntegerv) X(GETFLOATV, GetFloatv) X(GETERROR, GetError) X(GENQUERIES, GenQueries) X(BEGINQUERY, BeginQuery) X(ENDQUERY, EndQuery) X(GETQUERYOBJECTUI64V, GetQueryObjectui64v) X(FINISH, Finish) X(QUERYCOUNTER, QueryCounter)
 #define X(u, n) extern PFNGL##u##PROC gl##n;
 GL_FUNCS(X)
 #undef X

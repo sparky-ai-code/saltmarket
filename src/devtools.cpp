@@ -5,9 +5,9 @@
 #include "game.h"
 
 int takeShots(Game& g, const std::string& dir, const std::string& only, int w, int h) {
-    g.render.quality = {1, 4, true}; auto shot = [&](const std::string& n, auto setup) {
+    g.render.quality = g.render.safe ? SAFE_QUALITY : Renderer::Quality{1, 4, true}; auto shot = [&](const std::string& n, auto setup) {
         if (!only.empty() && only.find(n) == std::string::npos) return; g.world.newGame(); g.demo(g.world); g.world.players[0].active = true; g.screen = Screen::Play; g.panel = Panel::None; g.place = {}; g.freeze = true; g.hud = true; g.input = {}; g.input.focus = false; g.feet = {4, 0, 3}; g.time = 12; g.tab = Tab::Order; setup();
-        for (int k = 0; k < 40; k++) { g.update(1 / 30.f); g.draw(w, h); } g.render.saveImage(dir + "/" + n + ".ppm"); printf("%s gpu %.1f ms, %d instances, %zu triangles\n", n.c_str(), g.render.gpuMs, g.render.drawn, g.render.tris); fflush(stdout); };
+        for (int k = 0; k < 40; k++) { g.update(1 / 30.f); if (k > 33) g.draw(w, h); } g.render.saveImage(dir + "/" + n + ".ppm"); printf("%s gpu %.1f ms, %d instances, %zu triangles\n", n.c_str(), g.render.gpuMs, g.render.drawn, g.render.tris); fflush(stdout); };
     auto look = [&](vec3 from, vec3 at) { g.feet = from; g.lookAtPoint(at); };
     shot("title", [&] { g.screen = Screen::Title; }); shot("street", [&] { look({12, 0, -10.5f}, {6, 2.1f, 0}); }); shot("aisle", [&] { look({1.2f, 0, 6.1f}, {9, 1.0f, 6.1f}); }); shot("shop", [&] { look({4, 0, 1.6f}, {9, .9f, 8}); }); shot("shelf", [&] { look({3.2f, 0, 5.9f}, {3.0f, 1.1f, 5}); });
     shot("tills", [&] { look({7.5f, 0, 4.0f}, {8.2f, .9f, 0}); }); shot("harbour", [&] { look({-6, 0, -9}, {14, 1.5f, -20}); }); shot("night", [&] { g.world.minute = 20.6f * 60; look({13, 0, -10.8f}, {6, 2.0f, 0}); }); shot("nightshop", [&] { g.world.minute = 20.6f * 60; look({9, 0, 3.4f}, {4, .9f, 9}); }); shot("dusk", [&] { g.world.minute = 18.6f * 60; look({20, 0, -10}, {-10, 3, -7}); });

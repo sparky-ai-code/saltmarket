@@ -8,7 +8,9 @@ A little grocery on the quay. Run a harbour-town shop in first person: stock the
 
 Get the zip from the [latest release](../../releases/latest), unzip it and run `Saltmarket.exe`. Keep the `assets` folder next to it.
 
-You need Windows 10 or 11 and a graphics driver with OpenGL 4.3. The program isn't code-signed, so Windows may show a warning the first time you run it.
+You need Windows 10 or 11 and a graphics driver with OpenGL 3.3. The program isn't code-signed, so Windows may show a warning the first time you run it.
+
+If the picture looks wrong or stays slow, run `Safe mode.bat`, which uses the plainest graphics. The game also lowers its own graphics setting when a PC can't keep up. If it still looks wrong, `Documents\Saltmarket\log.txt` names the graphics card and driver. Please include it when you report the problem.
 
 ## Your first day
 

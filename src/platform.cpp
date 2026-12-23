@@ -21,6 +21,9 @@
 GL_FUNCS(X)
 #undef X
 
+// Laptops with two graphics chips: ask for the faster one.
+extern "C" { __declspec(dllexport) DWORD NvOptimusEnablement = 1; __declspec(dllexport) DWORD AmdPowerXpressRequestHighPerformance = 1; }
+
 namespace platform {
 static HWND wnd; static HDC dc; static HGLRC rc; static Input* in; static bool alive = true, captured = false;
 static WINDOWPLACEMENT windowed = [] { WINDOWPLACEMENT w{}; w.length = sizeof w; return w; }();
@@ -67,7 +70,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 bool create(int w, int h, const char* title, bool visible) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     HINSTANCE inst = GetModuleHandleW(nullptr);
-    WNDCLASSW c{}; c.style = CS_OWNDC; c.lpfnWndProc = proc; c.hInstance = inst; c.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW)); c.lpszClassName = L"Saltmarket"; c.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
+    WNDCLASSW c{}; c.style = CS_OWNDC; c.lpfnWndProc = proc; c.hInstance = inst; c.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW)); c.lpszClassName = L"Saltmarket"; c.hbrBackground = CreateSolidBrush(RGB(0x22, 0x38, 0x4F)); c.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
     RegisterClassW(&c);
     auto modern = [](HWND win, HDC d, HGLRC* out) {
         PIXELFORMATDESCRIPTOR p{}; p.nSize = sizeof p; p.nVersion = 1; p.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER; p.cColorBits = 32; p.cDepthBits = 0; (void)win;
@@ -76,7 +79,7 @@ bool create(int w, int h, const char* title, bool visible) {
         using Make = HGLRC(WINAPI*)(HDC, HGLRC, const int*);
         auto make = reinterpret_cast<Make>(reinterpret_cast<void*>(wglGetProcAddress("wglCreateContextAttribsARB")));
         if (!make) return false;
-        const int at[] = {0x2091, 4, 0x2092, 3, 0x9126, 1, 0};
+        const int at[] = {0x2091, 3, 0x2092, 3, 0x9126, 1, 0};
         *out = make(d, nullptr, at);
         wglMakeCurrent(nullptr, nullptr); wglDeleteContext(old);
         return *out != nullptr && wglMakeCurrent(d, *out);
@@ -92,10 +95,12 @@ bool create(int w, int h, const char* title, bool visible) {
 #define X(u, n) gl##n = reinterpret_cast<PFNGL##u##PROC>(load("gl" #n));
     GL_FUNCS(X)
 #undef X
-    if (missing) return false;
+    auto text = [](uint32_t what) { auto s = reinterpret_cast<const char*>(glGetString ? glGetString(what) : nullptr); return std::string(s ? s : "unknown"); };
+    log("graphics " + text(GL_RENDERER) + ", " + text(GL_VENDOR)); log("driver " + text(GL_VERSION) + ", shaders " + text(GL_SHADING_LANGUAGE_VERSION));
+    if (missing) { log(std::string("driver has no ") + missing); return false; }
     swapInterval = reinterpret_cast<BOOL(WINAPI*)(int)>(reinterpret_cast<void*>(wglGetProcAddress("wglSwapIntervalEXT")));
     RAWINPUTDEVICE rid{1, 2, 0, wnd}; RegisterRawInputDevices(&rid, 1, sizeof rid);
-    if (visible) { ShowWindow(wnd, SW_SHOW); SetForegroundWindow(wnd); }
+    for (int k = 0; k < 2; k++) { if (k && visible) { ShowWindow(wnd, SW_SHOW); SetForegroundWindow(wnd); } glClearColor(.133f, .22f, .31f, 1); glClear(GL_COLOR_BUFFER_BIT); SwapBuffers(dc); }  // a calm colour while the game loads
     return true;
 }
 
@@ -118,7 +123,11 @@ void toggleFullscreen() {
     } else { SetWindowLongW(wnd, GWL_STYLE, s | WS_OVERLAPPEDWINDOW); SetWindowPlacement(wnd, &windowed); SetWindowPos(wnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED); }
 }
 double now() { static LARGE_INTEGER f{}, s{}; LARGE_INTEGER t; if (!f.QuadPart) { QueryPerformanceFrequency(&f); QueryPerformanceCounter(&s); } QueryPerformanceCounter(&t); return double(t.QuadPart - s.QuadPart) / double(f.QuadPart); }
-void fatal(const std::string& m) { fprintf(stderr, "%s\n", m.c_str()); if (IsWindowVisible(wnd) || !wnd) MessageBoxA(wnd, m.c_str(), "Saltmarket", MB_ICONERROR); ExitProcess(1); }
+void log(const std::string& line) {
+    static FILE* f = fopen(savePath("log.txt").c_str(), "w"); if (!f) return;
+    fprintf(f, "%7.2f  %s\n", now(), line.c_str()); fflush(f);
+}
+void fatal(const std::string& m) { log("STOPPED: " + m); fprintf(stderr, "%s\n", m.c_str()); if (IsWindowVisible(wnd) || !wnd) MessageBoxA(wnd, m.c_str(), "Saltmarket", MB_ICONERROR); ExitProcess(1); }
 
 static std::string narrow(const std::wstring& w) { int n = WideCharToMultiByte(CP_ACP, 0, w.c_str(), -1, nullptr, 0, nullptr, nullptr); std::string s(size_t(std::max(1, n)), 0); WideCharToMultiByte(CP_ACP, 0, w.c_str(), -1, s.data(), n, nullptr, nullptr); s.pop_back(); return s; }
 std::string assetPath(const std::string& rel) {

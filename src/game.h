@@ -6,6 +6,7 @@
 #include "people.h"
 #include "town.h"
 
+inline const Renderer::Quality SAFE_QUALITY = {.72f, 1, false};
 inline const Renderer::Quality QUALITY[3] = {{.72f, 1, false}, {.85f, 2, true}, {1.f, 4, true}};  // Fast, Good, Best
 struct Settings { std::string name = "Skipper", address = "192.168.1.2"; float master = .8f, music = .45f, effects = .9f, sens = 1, fov = 72; int quality = 1; bool fullscreen = false, vsync = true, bob = true; uint8_t look = 7; void load(); void save() const; };
 
@@ -46,7 +47,7 @@ class Game {
     void draw(int w, int h);
     void startSlot(int slot, bool fresh); bool saveNow();
     void demo(World& w) const;           // a busy, well-run shop for the title screen and screenshots
-    void lookAtPoint(vec3 p); void closePanelForTest() { closePanel(); } std::vector<vec3> beltSpots(const Till& t) const;
+    void lookAtPoint(vec3 p); void toast(const std::string& t, bool bad = false); void closePanelForTest() { closePanel(); } std::vector<vec3> beltSpots(const Till& t) const;
     void send(const Cmd& c); void send(C t, int a = 0, int b = 0, int c = 0, int d = 0);
     Player& me() { return world.players[size_t(std::max(0, net.mode() == Net::Mode::Guest ? net.me() : 0))]; }
     int myIndex() const { return std::max(0, net.mode() == Net::Mode::Guest ? net.me() : 0); }
@@ -62,7 +63,7 @@ class Game {
     bool arrived = false;
     int shapeMesh[11], furnMesh[F_COUNT], mBoxC, mBoxO, mTag, mSwitch, mLitter[3], mBag, mBasket, mTruck, mTruckGlass, mWheel, mSteer, mCrab, mFridgeG, mFreezerG, mTankG, mBroom; std::vector<vec4> posts;
 
-    void simulate(float dt); void handle(const Event& e); void toast(const std::string& t, bool bad = false);
+    void simulate(float dt); void handle(const Event& e);
     void walk(float dt); void drive(float dt); void aim(); void act(float dt); void updatePlacement(); void collide(vec3& p, float r) const; void tillInput(); void closePanel(); vec3 glide(int id, vec3 p, float yaw, float* outYaw); float frameDt = 0;
     vec3 eye() const { return {feet.x, 1.62f, feet.z}; }
     // scene

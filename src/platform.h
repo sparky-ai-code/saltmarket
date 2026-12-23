@@ -24,6 +24,7 @@ void toggleFullscreen();
 void vsync(bool on);
 double now();
 void fatal(const std::string& msg);
+void log(const std::string& line);  // Documents\Saltmarket\log.txt, started afresh each run
 std::string assetPath(const std::string& rel);  // assets folder next to the program
 std::string savePath(const std::string& file);
 std::string readFile(const std::string& path);
