@@ -8,7 +8,7 @@
 
 inline const Renderer::Quality SAFE_QUALITY = {.72f, 1, false};
 inline const Renderer::Quality QUALITY[3] = {{.72f, 1, false}, {.85f, 2, true}, {1.f, 4, true}};  // Fast, Good, Best
-struct Settings { std::string name = "Skipper", address = "192.168.1.2"; float master = .8f, music = .45f, effects = .9f, sens = 1, fov = 72; int quality = 1; bool fullscreen = false, vsync = true, bob = true; uint8_t look = 7; void load(); void save() const; };
+struct Settings { std::string name = "Skipper"; float master = .8f, music = .45f, effects = .9f, sens = 1, fov = 72; int quality = 1; bool fullscreen = false, vsync = true, bob = true; uint8_t look = 7; void load(); void save() const; };
 
 enum class Screen : uint8_t { Title, Slots, Join, Settings, Play };
 enum class Panel : uint8_t { None, Pause, Computer, Price, Summary, Settings };
@@ -53,7 +53,7 @@ class Game {
     int myIndex() const { return std::max(0, net.mode() == Net::Mode::Guest ? net.me() : 0); }
     Target target; vec3 feet{4, 0, -2.6f}; float yaw = 0, pitch = 0; struct { bool on = false; int kind = 0, moveId = 0, rot = 0, gx = 0, gz = 0; bool ok = false; const char* why = ""; } place;
     bool driving() const { return world.truck.driver == myIndex(); }
-    std::array<int, 40> cart{}; bool pickup = false; float time = 0; bool hud = true, freeze = false; int priceProduct = 0; Net net; int cash = 0; std::string typed; float scroll[8] = {};
+    std::array<int, 40> cart{}; bool pickup = false; float time = 0; bool hud = true, freeze = false; int priceProduct = 0; Net net; RoomFinder finder; int cash = 0; std::string typed; float scroll[8] = {};
 
   private:
     Town town; People people; Ui ui; DrawList list; bool sound = false; int slot = 0; uint32_t builtRev = ~0u; int builtArea = -1; float acc = 0, netT = 0, moveT = 0, door = 0, actT = 0, stepT = 0, fade = 0, holdT = 0, saveT = 0, gullT = 6, camYaw = 0, camPitch = -.22f, titleT = 0; bool cabView = false; std::vector<Event> netEvents; World title;
@@ -69,6 +69,6 @@ class Game {
     // scene
     void scene(const World& w, bool first); void item(int prod, const mat4& m); void drawBox(const Box& b, const mat4& m, bool marked); void drawFurn(const World& w, const Furn& f, bool marked); void drawTruck(const World& w); void thumbs(); void portraits();
     // screens
-    void hudUi(); void titleUi(); void slotsUi(); void joinUi(); void settingsUi(float x, float y); void pauseUi(); void computerUi(); void priceUi(); void summaryUi(); void tillUi(); void prompt(const std::vector<std::pair<std::string, std::string>>& keys); std::vector<std::pair<std::string, std::string>> hints();
+    void hudUi(); void titleUi(); void slotsUi(); void joinUi(); void joinRoom(const Room& r); void settingsUi(float x, float y); void pauseUi(); void computerUi(); void priceUi(); void summaryUi(); void tillUi(); void prompt(const std::vector<std::pair<std::string, std::string>>& keys); std::vector<std::pair<std::string, std::string>> hints();
     void orderTab(float x, float y, float w, float h); void pricesTab(float x, float y, float w, float h); void fittingsTab(float x, float y, float w, float h); void licenceTab(float x, float y, float w, float h); void crewTab(float x, float y, float w, float h); void shopTab(float x, float y, float w, float h); void moneyTab(float x, float y, float w, float h); float scrollArea(int id, float x, float y, float w, float h, float content);
 };

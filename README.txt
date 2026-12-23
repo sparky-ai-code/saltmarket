@@ -19,10 +19,11 @@ On foot
 In the Hermit (the truck)
   WASD drive, Space brake, L lamps, H horn, V view, E get out
 
-Playing with friends (up to 4, same network)
-  Host: Esc, Invite friends. Read out the address it shows.
-  Friends: Join a friend, type that address.
-  Windows may ask to allow the game on your network. Allow private networks.
+Playing with friends (up to 4, same network, same version of the game)
+  Host: Esc, Invite friends.
+  Friends: Join a friend, then pick the shop when it appears.
+  If the pause menu says Windows is blocking friends, pick "Let friends in"
+  and agree when Windows asks.
 
 Saves are in Documents\Saltmarket. Needs Windows 10 or 11 and OpenGL 3.3.
 If it runs slowly, choose Settings, Graphics, Fast.

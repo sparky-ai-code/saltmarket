@@ -4,19 +4,32 @@
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <iphlpapi.h>
+#include <mstcpip.h>
+#include <netfw.h>
+#include <shellapi.h>
 
-constexpr uint32_t HELLO = 0x314D4C53, MAX_FROM_GUEST = 64 * 1024, MAX_FROM_HOST = 8 * 1024 * 1024;
-enum Msg : uint8_t { M_HELLO, M_WELCOME, M_CMD, M_STATE };
+constexpr uint32_t HELLO = 0x314D4C53, ASK = 0x3F4D4C53, REPLY = 0x214D4C53, MAX_FROM_GUEST = 64 * 1024, MAX_FROM_HOST = 8 * 1024 * 1024;
+enum Msg : uint8_t { M_HELLO, M_WELCOME, M_CMD, M_STATE, M_REFUSED };
+constexpr double SILENCE = 15, CONNECT_WAIT = 6, ROOM_LIFE = 3.5;  // seconds
+static double now() { return double(GetTickCount64()) / 1000; }
 
 struct Net::Peer {
-    SOCKET s = INVALID_SOCKET; int player = -1; bool dead = false; std::vector<uint8_t> in, out;
+    SOCKET s = INVALID_SOCKET; int player = -1; bool dead = false, connecting = false; double heard = now(); std::vector<uint8_t> in, out; std::vector<Event> owed;
     ~Peer() { if (s != INVALID_SOCKET) closesocket(s); }
     void queue(Msg t, const Archive& a) { uint32_t n = uint32_t(a.buf.size() + 1); auto p = reinterpret_cast<uint8_t*>(&n); out.insert(out.end(), p, p + 4); out.push_back(t); out.insert(out.end(), a.buf.begin(), a.buf.end()); }
     void pump() {
+        if (connecting) {
+            fd_set w, e; FD_ZERO(&w); FD_ZERO(&e); FD_SET(s, &w); FD_SET(s, &e); timeval t{0, 0}; select(0, nullptr, &w, &e, &t);
+            if (FD_ISSET(s, &e) || now() - heard > CONNECT_WAIT) dead = true;
+            if (dead || !FD_ISSET(s, &w)) return;
+            connecting = false; heard = now();
+        }
         char b[65536];
-        while (!dead) { int n = recv(s, b, sizeof b, 0); if (n > 0) { in.insert(in.end(), b, b + n); if (in.size() > MAX_FROM_HOST * 2) dead = true; } else { if (n == 0 || WSAGetLastError() != WSAEWOULDBLOCK) dead = true; break; } }
+        while (!dead) { int n = recv(s, b, sizeof b, 0); if (n > 0) { heard = now(); in.insert(in.end(), b, b + n); if (in.size() > MAX_FROM_HOST * 2) dead = true; } else { if (n == 0 || WSAGetLastError() != WSAEWOULDBLOCK) dead = true; break; } }
         size_t sent = 0; while (sent < out.size()) { int n = ::send(s, reinterpret_cast<char*>(out.data() + sent), int(std::min<size_t>(out.size() - sent, 1 << 20)), 0); if (n > 0) sent += size_t(n); else { if (WSAGetLastError() != WSAEWOULDBLOCK) dead = true; break; } }
         out.erase(out.begin(), out.begin() + long(sent));
+        if (now() - heard > SILENCE) dead = true;  // a PC that slept or lost Wi-Fi never says goodbye
     }
     bool next(Msg& t, Archive& a, uint32_t limit) {
         if (dead || in.size() < 5) return false;
@@ -28,44 +41,55 @@ struct Net::Peer {
 };
 
 static void tune(SOCKET s) { u_long nb = 1; ioctlsocket(s, FIONBIO, &nb); int one = 1; setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char*>(&one), sizeof one); }
-Net::Net() : listener(INVALID_SOCKET) { WSADATA d; WSAStartup(MAKEWORD(2, 2), &d); }
+Net::Net() : listener(INVALID_SOCKET), answers(INVALID_SOCKET) { WSADATA d; WSAStartup(MAKEWORD(2, 2), &d); }
 Net::~Net() { stop(); WSACleanup(); }
-void Net::stop() { peers.clear(); if (listener != INVALID_SOCKET) closesocket(listener); listener = INVALID_SOCKET; m = Mode::Off; mine = 0; }
+void Net::stop() { peers.clear(); if (listener != INVALID_SOCKET) closesocket(listener); listener = INVALID_SOCKET; if (answers != INVALID_SOCKET) closesocket(answers); answers = INVALID_SOCKET; m = Mode::Off; mine = 0; }
 int Net::guests() const { int n = 0; for (auto& p : peers) n += p->player >= 0; return n; }
 
-std::string Net::localAddress() {
-    char h[256]; if (gethostname(h, sizeof h)) return "unknown";
-    addrinfo hint{}, *r = nullptr; hint.ai_family = AF_INET; std::string best = "127.0.0.1"; if (getaddrinfo(h, nullptr, &hint, &r)) return best;
-    for (auto* p = r; p; p = p->ai_next) { char b[64]; inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(p->ai_addr)->sin_addr, b, sizeof b); std::string s = b; if (s.rfind("192.168.", 0) == 0) { best = s; break; } if (best == "127.0.0.1") best = s; }
-    freeaddrinfo(r); return best;
+static SOCKET udp(uint16_t port) {
+    SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP); sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(port); if (s == INVALID_SOCKET) return s;
+    if (bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a)) { closesocket(s); return INVALID_SOCKET; }
+    u_long nb = 1; ioctlsocket(s, FIONBIO, &nb); BOOL yes = TRUE; setsockopt(s, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<char*>(&yes), sizeof yes);
+    BOOL off = FALSE; DWORD got; WSAIoctl(s, _WSAIOW(IOC_VENDOR, 12), &off, sizeof off, nullptr, 0, &got, nullptr, nullptr);  // SIO_UDP_CONNRESET: a PC without the game is not an error
+    return s;
 }
 
 bool Net::host(std::string& err) {
     stop(); SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(NET_PORT); a.sin_addr.s_addr = INADDR_ANY;
     if (s == INVALID_SOCKET || bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) || listen(s, 4)) { if (s != INVALID_SOCKET) closesocket(s); err = "Port 27431 is already in use"; return false; }
-    tune(s); listener = s; m = Mode::Host; return true;
+    tune(s); listener = s; answers = udp(NET_PORT); if (answers == INVALID_SOCKET) { stop(); err = "Port 27431 is already in use"; return false; }
+    LARGE_INTEGER q; QueryPerformanceCounter(&q); id = uint64_t(q.QuadPart) ^ uint64_t(GetCurrentProcessId()) << 40; wallT = -10; m = Mode::Host; return true;
 }
 
-bool Net::join(const std::string& address, const std::string& name, uint8_t look, std::string& err) {
-    stop(); addrinfo hint{}, *r = nullptr; hint.ai_family = AF_INET; hint.ai_socktype = SOCK_STREAM;
-    if (getaddrinfo(address.c_str(), std::to_string(NET_PORT).c_str(), &hint, &r)) { err = "That address doesn't look right"; return false; }
-    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); tune(s); connect(s, r->ai_addr, int(r->ai_addrlen)); freeaddrinfo(r);
-    fd_set w; FD_ZERO(&w); FD_SET(s, &w); timeval t{4, 0};
-    if (select(0, nullptr, &w, nullptr, &t) != 1) { closesocket(s); err = "No shop answered at that address"; return false; }
-    auto p = std::make_unique<Peer>(); p->s = s; Archive a; uint32_t v = HELLO, sv = SAVE_VERSION; std::string n = name; a.all(v, sv, n, look); p->queue(M_HELLO, a); peers.push_back(std::move(p)); m = Mode::Guest; mine = -1;
+// Tells anyone who asks which shop this is.
+void Net::answer(const World& w) {
+    for (int k = 0; k < 64; k++) {
+        uint8_t b[64]; sockaddr_in from{}; int len = sizeof from, n = recvfrom(answers, reinterpret_cast<char*>(b), sizeof b, 0, reinterpret_cast<sockaddr*>(&from), &len); if (n < 0) { if (WSAGetLastError() == WSAEWOULDBLOCK) break; continue; }
+        Archive q; q.reading = true; q.buf.assign(b, b + n); uint32_t magic = 0, nonce = 0; q.all(magic, nonce); if (q.bad || magic != ASK) continue;
+        Archive a; uint32_t r = REPLY, sv = SAVE_VERSION; std::string shop = w.shopName, name = w.players[0].name; int day = w.day; uint8_t count = 0; for (auto& p : w.players) count += p.active; bool open = w.open;
+        a.all(r, nonce, id, sv, shop, name, day, count, open); sendto(answers, reinterpret_cast<char*>(a.buf.data()), int(a.buf.size()), 0, reinterpret_cast<sockaddr*>(&from), len);
+    }
+}
+
+bool Net::join(const Room& room, const std::string& name, uint8_t look, std::string& err) {
+    stop(); why.clear(); SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); if (s == INVALID_SOCKET) { err = "Windows wouldn't open a connection"; return false; }
+    sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(NET_PORT); a.sin_addr.s_addr = room.address; tune(s); connect(s, reinterpret_cast<sockaddr*>(&a), sizeof a);
+    auto p = std::make_unique<Peer>(); p->s = s; p->connecting = true; Archive o; uint32_t v = HELLO, sv = SAVE_VERSION; std::string n = name; o.all(v, sv, n, look); p->queue(M_HELLO, o); peers.push_back(std::move(p)); m = Mode::Guest; mine = -1;
     return true;
 }
 
 void Net::hostPoll(World& w) {
     if (m != Mode::Host) return;
+    answer(w);
     for (SOCKET s; (s = accept(listener, nullptr, nullptr)) != INVALID_SOCKET;) { tune(s); auto p = std::make_unique<Peer>(); p->s = s; if (peers.size() < 8) peers.push_back(std::move(p)); }
     for (auto& p : peers) {
         p->pump(); Msg t; Archive a;
         while (p->next(t, a, MAX_FROM_GUEST)) {
             if (t == M_HELLO && p->player < 0) {
-                uint32_t v = 0, sv = 0; std::string n; uint8_t look = 0; a.all(v, sv, n, look); if (a.bad || v != HELLO || sv != SAVE_VERSION) { p->dead = true; break; }
+                uint32_t v = 0, sv = 0; std::string n; uint8_t look = 0; a.all(v, sv, n, look); auto refuse = [&](std::string t) { Archive o; o.io(t); p->queue(M_REFUSED, o); p->pump(); p->dead = true; };
+                if (a.bad || v != HELLO) { p->dead = true; break; } if (sv != SAVE_VERSION) { refuse("That shop runs a different version of the game"); break; }
                 for (int k = 1; k < MAX_PLAYERS; k++) if (!w.players[size_t(k)].active) { p->player = k; break; }
-                if (p->player < 0) { p->dead = true; break; }
+                if (p->player < 0) { refuse("That shop is full"); break; }
                 Player& pl = w.players[size_t(p->player)]; pl = {}; pl.active = true; pl.name = n.substr(0, 16); pl.look = look; Archive o; int8_t id = int8_t(p->player); o.all(id); p->queue(M_WELCOME, o);
                 w.events.push_back({Ev::Toast, {}, 0, pl.name + " joined the shop", -1});
             } else if (t == M_CMD && p->player >= 0) {
@@ -84,8 +108,12 @@ void Net::hostPoll(World& w) {
 
 void Net::hostSend(World& w, const std::vector<Event>& ev) {
     if (m != Mode::Host || peers.empty()) return;
-    Archive a; w.io(a); auto e = ev; a.io(e);
-    for (auto& p : peers) if (p->player >= 0) { if (p->out.size() > 4 * 1024 * 1024) { p->dead = true; continue; } p->queue(M_STATE, a); p->pump(); }
+    Archive state; w.io(state);
+    for (auto& p : peers) if (p->player >= 0) {
+        p->owed.insert(p->owed.end(), ev.begin(), ev.end()); if (p->owed.size() > 500) p->owed.erase(p->owed.begin(), p->owed.end() - 500);
+        p->pump(); if (!p->out.empty()) continue;  // on slow Wi-Fi, skip to the newest state rather than fall further behind
+        Archive a = state; a.io(p->owed); p->owed.clear(); p->queue(M_STATE, a); p->pump();
+    }
 }
 void Net::send(const Cmd& c) { if (m != Mode::Guest || peers.empty()) return; Archive a; Cmd k = c; k.io(a); peers[0]->queue(M_CMD, a); }
 
@@ -94,7 +122,74 @@ bool Net::guestPoll(World& w, std::vector<Event>& ev) {
     Peer& p = *peers[0]; p.pump(); Msg t; Archive a;
     while (p.next(t, a, MAX_FROM_HOST)) {
         if (t == M_WELCOME) { int8_t id = 0; a.all(id); if (id < 1 || id >= MAX_PLAYERS) return false; mine = id; }
+        else if (t == M_REFUSED) { a.io(why); return false; }
         else if (t == M_STATE) { World n = w; n.io(a); std::vector<Event> e; a.io(e); if (a.bad) return false; w = std::move(n); ev.insert(ev.end(), e.begin(), e.end()); }
     }
+    if (p.dead) why = p.connecting ? "That shop didn't answer. Its PC may be blocking the game." : now() - p.heard > SILENCE ? "Lost the connection to the shop" : "The host closed the shop";
     return !p.dead;
+}
+
+// ---------------------------------------------------------------- finding shops
+
+RoomFinder::RoomFinder() : sock(INVALID_SOCKET) {}
+RoomFinder::~RoomFinder() { stop(); }
+void RoomFinder::stop() { if (sock != INVALID_SOCKET) closesocket(sock); sock = INVALID_SOCKET; found.clear(); }
+double RoomFinder::searching() const { return sock == INVALID_SOCKET ? 0 : now() - began; }
+
+// One question to each network the PC is on: a plain broadcast leaves through a single adapter, which may be a VPN.
+// Some Wi-Fi boxes drop broadcasts, so `everyone` also asks each neighbour on small private networks.
+void RoomFinder::ask(bool everyone) {
+    Archive q; uint32_t magic = ASK; q.all(magic, nonce);
+    auto to = [&](uint32_t ip) { sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(NET_PORT); a.sin_addr.s_addr = htonl(ip); sendto(sock, reinterpret_cast<char*>(q.buf.data()), int(q.buf.size()), 0, reinterpret_cast<sockaddr*>(&a), sizeof a); };
+    to(INADDR_LOOPBACK); to(INADDR_BROADCAST);
+    ULONG size = 32 * 1024; std::vector<uint8_t> mem; ULONG r; do { mem.resize(size); r = GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER, nullptr, reinterpret_cast<IP_ADAPTER_ADDRESSES*>(mem.data()), &size); } while (r == ERROR_BUFFER_OVERFLOW);
+    if (r != NO_ERROR) return;
+    for (auto* ad = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(mem.data()); ad; ad = ad->Next) {
+        if (ad->OperStatus != IfOperStatusUp || ad->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+        for (auto* u = ad->FirstUnicastAddress; u; u = u->Next) {
+            uint32_t ip = ntohl(reinterpret_cast<sockaddr_in*>(u->Address.lpSockaddr)->sin_addr.s_addr); int bits = u->OnLinkPrefixLength; if (bits < 8 || bits > 30) continue;
+            uint32_t host = 0xFFFFFFFFu >> bits; to(ip | host);
+            bool home = ip >> 24 == 10 || ip >> 20 == 0xAC1 || ip >> 16 == 0xC0A8; if (everyone && home && bits >= 24) for (uint32_t k = 1; k < host; k++) to((ip & ~host) | k);
+        }
+    }
+}
+
+void RoomFinder::poll() {
+    double t = now();
+    if (sock == INVALID_SOCKET) { sock = udp(0); if (sock == INVALID_SOCKET) return; found.clear(); began = t; asked = -10; swept = t - 7; nonce = uint32_t(GetTickCount()) * 2654435761u ^ GetCurrentProcessId(); }
+    if (t - asked > 1) { asked = t; bool everyone = found.empty() && t - swept > 10; if (everyone) swept = t; ask(everyone); }
+    for (int k = 0; k < 256; k++) {
+        uint8_t b[512]; sockaddr_in from{}; int len = sizeof from, n = recvfrom(sock, reinterpret_cast<char*>(b), sizeof b, 0, reinterpret_cast<sockaddr*>(&from), &len); if (n < 0) { if (WSAGetLastError() == WSAEWOULDBLOCK) break; continue; }
+        Archive a; a.reading = true; a.buf.assign(b, b + n); uint32_t magic = 0, echo = 0, sv = 0; uint8_t count = 0; Room r; a.all(magic, echo, r.id, sv); if (a.bad || magic != REPLY || echo != nonce) continue;
+        a.all(r.shop, r.host, r.day, count, r.open); if (a.bad) continue;
+        auto tidy = [](std::string& s, size_t most) { std::erase_if(s, [](char c) { return c < 32 || c > 126; }); s.resize(std::min(s.size(), most)); }; tidy(r.shop, 18); tidy(r.host, 16);
+        r.players = count; r.compatible = sv == SAVE_VERSION; r.address = from.sin_addr.s_addr; r.seen = t;
+        auto it = std::find_if(found.begin(), found.end(), [&](const Room& o) { return o.id == r.id; });
+        if (it == found.end()) { if (found.size() < 32) found.push_back(r); } else { r.address = it->address; *it = r; }  // a PC on two networks answers twice
+    }
+    std::erase_if(found, [&](const Room& r) { return t - r.seen > ROOM_LIFE; });
+}
+
+// ---------------------------------------------------------------- Windows Firewall
+
+static std::wstring program() { wchar_t p[MAX_PATH] = {}; GetModuleFileNameW(nullptr, p, MAX_PATH); return p; }
+static bool portsShut() {
+    HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); INetFwMgr* fw = nullptr; bool shut = false;
+    if (SUCCEEDED(CoCreateInstance(__uuidof(NetFwMgr), nullptr, CLSCTX_INPROC_SERVER, __uuidof(INetFwMgr), reinterpret_cast<void**>(&fw)))) {
+        BSTR exe = SysAllocString(program().c_str());
+        for (auto kind : {NET_FW_IP_PROTOCOL_TCP, NET_FW_IP_PROTOCOL_UDP}) { VARIANT ok, some; VariantInit(&ok); VariantInit(&some); if (SUCCEEDED(fw->IsPortAllowed(exe, NET_FW_IP_VERSION_V4, NET_PORT, nullptr, kind, &ok, &some)) && ok.vt == VT_BOOL && ok.boolVal == VARIANT_FALSE) shut = true; }
+        SysFreeString(exe); fw->Release();
+    }
+    if (SUCCEEDED(co)) CoUninitialize(); return shut;
+}
+bool Net::blocked() {  // the check takes a moment, so it runs beside the game
+    if (wall.valid()) { if (wall.wait_for(std::chrono::seconds(0)) == std::future_status::ready) walled = wall.get(); }
+    else if (now() - wallT > 2) { wallT = now(); wall = std::async(std::launch::async, portsShut); }
+    return walled;
+}
+// Replaces any "block" rule for this copy of the game with one that lets in PCs on the same network only.
+bool Net::unblock() {
+    wchar_t sys[MAX_PATH] = {}; GetSystemDirectoryW(sys, MAX_PATH); std::wstring exe = L"\"" + program() + L"\"", net = L"\"" + std::wstring(sys) + L"\\netsh.exe\" advfirewall firewall ", cmd = std::wstring(sys) + L"\\cmd.exe";
+    std::wstring args = L"/s /c \"" + net + L"delete rule name=all dir=in program=" + exe + L" & " + net + L"add rule name=Saltmarket dir=in action=allow profile=any remoteip=localsubnet program=" + exe + L"\"";
+    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"runas", cmd.c_str(), args.c_str(), sys, SW_HIDE)) > 32;
 }

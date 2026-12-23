@@ -38,7 +38,13 @@ In the truck: WASD to drive, Space to brake, L for lamps, H for the horn, V to c
 
 ## Playing together
 
-The host presses Esc, picks **Invite friends** and reads out the address. Friends pick **Join a friend** and type it in. Everyone needs to be on the same network, and Windows may ask whether to allow the game through the firewall. Two copies have been tested together on one PC, but not yet across two PCs.
+Up to four people on the same network can run a shop together.
+
+1. The host opens a shop, presses **Esc** and picks **Invite friends**.
+2. Friends pick **Join a friend**. The shop appears in the list by itself.
+3. Pick **Join**.
+
+If the host's pause menu says Windows is blocking friends, pick **Let friends in** and agree when Windows asks. This lets PCs on the same network reach this copy of the game. Everyone needs the same version. Two copies have been tested together on one PC, but not yet across two PCs.
 
 ## How it's made
 

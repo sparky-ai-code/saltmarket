@@ -1,6 +1,6 @@
 1 ICON "icon.ico"
 1 VERSIONINFO
-FILEVERSION 1,1,0,0
+FILEVERSION 1,2,0,0
 BEGIN
  BLOCK "StringFileInfo"
  BEGIN
@@ -8,7 +8,7 @@ BEGIN
   BEGIN
    VALUE "FileDescription", "Saltmarket"
    VALUE "ProductName", "Saltmarket"
-   VALUE "FileVersion", "1.1"
+   VALUE "FileVersion", "1.2"
   END
  END
  BLOCK "VarFileInfo"

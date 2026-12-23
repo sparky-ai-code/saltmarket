@@ -9,12 +9,12 @@ void Settings::load() {
     while (at < s.size()) {
         size_t e = s.find('\n', at); if (e == std::string::npos) e = s.size(); std::string l = s.substr(at, e - at); at = e + 1; if (!l.empty() && l.back() == '\r') l.pop_back(); size_t q = l.find('='); if (q == std::string::npos) continue;
         std::string k = l.substr(0, q), v = l.substr(q + 1); float f = strtof(v.c_str(), nullptr); if (!std::isfinite(f)) f = 0;
-        if (k == "name" && !v.empty()) name = v.substr(0, 16); else if (k == "address") address = v.substr(0, 40); else if (k == "master") master = clampv(f, 0.f, 1.f); else if (k == "music") music = clampv(f, 0.f, 1.f); else if (k == "effects") effects = clampv(f, 0.f, 1.f);
+        if (k == "name" && !v.empty()) name = v.substr(0, 16); else if (k == "master") master = clampv(f, 0.f, 1.f); else if (k == "music") music = clampv(f, 0.f, 1.f); else if (k == "effects") effects = clampv(f, 0.f, 1.f);
         else if (k == "sens") sens = clampv(f, .2f, 3.f); else if (k == "fov") fov = clampv(f, 55.f, 100.f); else if (k == "quality") quality = clampv(int(f), 0, 2); else if (k == "fullscreen") fullscreen = f > 0; else if (k == "vsync") vsync = f > 0; else if (k == "bob") bob = f > 0; else if (k == "look") look = uint8_t(f);
     }
 }
 void Settings::save() const {
-    if (FILE* f = fopen(platform::savePath("settings.txt").c_str(), "wb")) { fprintf(f, "name=%s\naddress=%s\nmaster=%.2f\nmusic=%.2f\neffects=%.2f\nsens=%.2f\nfov=%.0f\nquality=%d\nfullscreen=%d\nvsync=%d\nbob=%d\nlook=%d\n", name.c_str(), address.c_str(), master, music, effects, sens, fov, quality, fullscreen, vsync, bob, look); fclose(f); }
+    if (FILE* f = fopen(platform::savePath("settings.txt").c_str(), "wb")) { fprintf(f, "name=%s\nmaster=%.2f\nmusic=%.2f\neffects=%.2f\nsens=%.2f\nfov=%.0f\nquality=%d\nfullscreen=%d\nvsync=%d\nbob=%d\nlook=%d\n", name.c_str(), master, music, effects, sens, fov, quality, fullscreen, vsync, bob, look); fclose(f); }
 }
 
 // ---------------------------------------------------------------- set-up
@@ -70,7 +70,7 @@ void Game::handle(const Event& e) {
 
 void Game::simulate(float dt) {
     if (net.mode() == Net::Mode::Guest) {
-        std::vector<Event> ev; if (!net.guestPoll(world, ev)) { net.stop(); screen = Screen::Title; panel = Panel::None; status = "The host closed the shop"; return; }
+        std::vector<Event> ev; if (!net.guestPoll(world, ev)) { net.stop(); screen = Screen::Join; panel = Panel::None; builtRev = ~0u; status = net.ending().empty() ? "The host closed the shop" : net.ending(); return; }
         for (auto& e : ev) handle(e); return;
     }
     net.hostPoll(world); bool paused = panel == Panel::Pause || panel == Panel::Settings; if (net.mode() == Net::Mode::Host) paused = false;
@@ -217,10 +217,11 @@ void Game::update(float dt) {
     if (input.pressed[K_F11]) { platform::toggleFullscreen(); set.fullscreen = !set.fullscreen; }
     for (auto& t : toasts) t.age += dt; std::erase_if(toasts, [](const Toast& t) { return t.age > 4.6f; }); for (auto& f : floaters) f.age += dt; std::erase_if(floaters, [](const Floater& f) { return f.age > 1.6f; });
     if (screen != Screen::Play) {
+        if (screen == Screen::Join) finder.poll(); else finder.stop();
         titleT += dt; for (float k = 0; k < dt; k += 1 / 30.f) title.tick(1 / 30.f); title.events.clear(); title.open = true; if (title.minute > 20 * 60) { title.minute = DAY_START; } title.minute += dt * 1.5f;
         platform::captureMouse(false); if (sound) { audio::setMix(set.master, set.music, set.effects); audio::ambience(.8f, 0); } if (input.pressed[K_ESC] && screen != Screen::Title) screen = Screen::Title; return;
     }
-    simulate(dt); if (screen != Screen::Play) return;
+    finder.stop(); simulate(dt); if (screen != Screen::Play) return;
     if (net.mode() == Net::Mode::Guest) { if (net.me() < 1) return; if (!arrived) { arrived = true; feet = {4 + net.me() * 1.2f, 0, -4.2f}; } }  // side by side, not inside each other
     bool till = me().till != 0, dr = driving(), looking = panel == Panel::None && !till;
     if (looking && input.focus) { float k = .0021f * set.sens; if (dr && !cabView) { camYaw -= input.dx * k; camPitch = clampv(camPitch - input.dy * k, -.9f, .1f); } else { yaw = wrapAngle(yaw - input.dx * k); pitch = clampv(pitch - input.dy * k, -1.5f, 1.5f); } }

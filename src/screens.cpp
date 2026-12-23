@@ -50,10 +50,26 @@ void Game::slotsUi() {
     for (int k = 0; k < 3; k++) { float r = y + 100 + k * 118.f; ui.rect(x + 40, r, w - 80, 102, SAND, 1, 12); if (info[k].ok) { ui.text(info[k].name, x + 64, r + 18, 30, INK, FONT_BOLD); ui.text("Day " + std::to_string(info[k].day) + "    Level " + std::to_string(info[k].level) + "    " + money(info[k].money), x + 64, r + 60, 20, MUTE); if (ui.button("Continue", x + w - 330, r + 26, 140, 48, TEAL)) { checked = -10; startSlot(k, false); return; } if (ui.button(confirm == k ? "Erase it?" : "New", x + w - 176, r + 26, 112, 48, confirm == k ? CORAL : 0x53677A)) { if (confirm == k) { confirm = -1; checked = -10; startSlot(k, true); return; } confirm = k; } } else { ui.text("Empty lot", x + 64, r + 34, 28, MUTE); if (ui.button("Open a shop", x + w - 260, r + 26, 196, 48, CORAL)) { checked = -10; startSlot(k, true); return; } } }
     if (ui.button("Back", x + 40, y + 480, 130, 46, 0x53677A)) { screen = Screen::Title; confirm = -1; } if (!status.empty()) ui.text(status, x + 200, y + 492, 20, CORAL, FONT_BOLD);
 }
+void Game::joinRoom(const Room& r) {
+    if (!net.join(r, set.name, set.look, status)) return;
+    world.newGame(); for (auto& p : world.players) p = {}; arrived = false; screen = Screen::Play; panel = Panel::None; done = {true, true, true, true, true}; builtRev = ~0u; feet = {4, 0, -4.2f}; yaw = 0; smoothed.clear(); belts.clear(); status.clear();
+}
 void Game::joinUi() {
-    float w = 560, x = (ui.W - w) / 2, y = 240; ui.card(x, y, w, 380); ui.text("Join a friend", x + 40, y + 32, 38, INK, FONT_SIGN); ui.wrap("Ask the host to pick \"Invite friends\" in their pause menu, then type the address it shows. You both need to be on the same network.", x + 40, y + 92, w - 80, 19, MUTE); ui.text("Host address", x + 40, y + 186, 18, INK, FONT_BOLD); bool go = ui.field("addr", x + 40, y + 212, w - 80, 50, set.address, 40);
-    if (ui.button("Join", x + w - 200, y + 296, 160, 50, CORAL) || go) { set.save(); if (net.join(set.address, set.name, set.look, status)) { world.newGame(); for (auto& p : world.players) p = {}; arrived = false; screen = Screen::Play; panel = Panel::None; done = {true, true, true, true, true}; builtRev = ~0u; feet = {4, 0, -4.2f}; yaw = 0; smoothed.clear(); belts.clear(); status.clear(); } }
-    if (ui.button("Back", x + 40, y + 296, 130, 50, 0x53677A)) { screen = Screen::Title; status.clear(); } if (!status.empty()) ui.text(status, x + 40, y + 354, 17, CORAL, FONT_BOLD);
+    float w = 760, x = (ui.W - w) / 2, y = 170; ui.card(x, y, w, 560); ui.text("Shops near you", x + 40, y + 32, 38, INK, FONT_SIGN); auto& rooms = finder.rooms();
+    const int SHOWN = 3; std::string dots(size_t(std::fmod(platform::now() * 2, 4.0)), '.'); std::string note = rooms.empty() ? "Looking" + dots : std::to_string(rooms.size()) + (rooms.size() == 1 ? " shop found" : " shops found"); ui.text(note, x + w - 180, y + 48, 19, MUTE);
+    float top = y + 100, view = SHOWN * 118.f - 16; bool more = rooms.size() > SHOWN; float off = more ? scrollArea(7, x + 40, top, w - 80, view, rooms.size() * 118.f - 16) : 0;
+    for (size_t k = 0; k < rooms.size(); k++) {
+        Room r = rooms[k]; float ry = top + k * 118.f - off; if (ry > top + view || ry + 102 < top) continue; float right = x + w - 40 - (more ? 14 : 0); ui.rect(x + 40, ry, right - x - 40, 102, SAND, 1, 12);
+        ui.text(r.shop, x + 64, ry + 18, 30, INK, FONT_BOLD); ui.text((r.host.empty() ? "A friend" : r.host) + "    Day " + std::to_string(r.day) + "    " + std::to_string(r.players) + " of " + std::to_string(MAX_PLAYERS) + " players", x + 64, ry + 60, 20, MUTE);
+        if (!r.compatible) ui.right("Different version", right - 24, ry + 40, 19, CORAL, FONT_BOLD); else if (ui.button(r.full() ? "Full" : "Join", right - 164, ry + 26, 140, 48, CORAL, !r.full(), 22)) { if (more) ui.noClip(); set.save(); joinRoom(r); return; }
+    }
+    if (more) ui.noClip();
+    if (rooms.empty()) {
+        ui.rect(x + 40, top, w - 80, view, SAND, 1, 12); float cy = top + 70; for (int k = 0; k < 3; k++) { float p = float(std::fmod(platform::now() * .5 + k / 3.0, 1.0)), d = 24 + p * 96; ui.rect(ui.W / 2 - d / 2, cy - d / 2, d, d, TEAL, (1 - p) * .8f, d / 2, 3); } ui.rect(ui.W / 2 - 9, cy - 9, 18, 18, TEAL, 1, 9);
+        ui.center("Your friend's shop will appear here", ui.W / 2, top + 146, 24, INK, FONT_BOLD); ui.center("On their PC: open the shop, press Esc and pick Invite friends.", ui.W / 2, top + 186, 19, MUTE); ui.center("Both PCs need to be on the same network.", ui.W / 2, top + 212, 19, MUTE);
+        if (finder.searching() > 8) { ui.center("Nothing yet? Their pause menu says if Windows is blocking friends.", ui.W / 2, top + 262, 19, CORAL, FONT_BOLD); ui.center("Both PCs need the same version of the game.", ui.W / 2, top + 288, 19, MUTE); }
+    }
+    if (ui.button("Back", x + 40, y + 480, 130, 46, 0x53677A)) { screen = Screen::Title; status.clear(); } if (!status.empty()) ui.text(status, x + 194, y + 492, 19, CORAL, FONT_BOLD);
 }
 void Game::settingsUi(float x, float y) {
     ui.card(x, y, 520, 600); ui.text("Settings", x + 36, y + 26, 36, INK, FONT_SIGN); float r = y + 92; auto row = [&](const char* n) { ui.text(n, x + 36, r - 2, 19, INK, FONT_BOLD); r += 46; return r - 42; };
@@ -64,9 +80,12 @@ void Game::settingsUi(float x, float y) {
 }
 void Game::pauseUi() {
     ui.rect(0, 0, ui.W, ui.H, 0x0F2233, .45f); if (panel == Panel::Settings) { settingsUi(ui.W / 2 - 260, 150); return; }
-    float x = ui.W / 2 - 190, y = 190; bool guest = net.mode() == Net::Mode::Guest, hosting = net.mode() == Net::Mode::Host; ui.card(x, y, 380, hosting ? 530 : 460); ui.center(world.shopName, ui.W / 2, y + 30, 32, INK, FONT_SIGN); y += 96; auto item = [&](const char* t, uint32_t c) { bool b = ui.button(t, x + 40, y, 300, 52, c, true, 21); y += 66; return b; };
+    float x = ui.W / 2 - 190, y = 190; bool guest = net.mode() == Net::Mode::Guest, hosting = net.mode() == Net::Mode::Host, shut = hosting && net.blocked(); if (shut) y -= 70; ui.card(x, y, 380, hosting ? shut ? 640 : 530 : 460); ui.center(world.shopName, ui.W / 2, y + 30, 32, INK, FONT_SIGN); y += 96; auto item = [&](const char* t, uint32_t c) { bool b = ui.button(t, x + 40, y, 300, 52, c, true, 21); y += 66; return b; };
     if (item("Back to work", CORAL)) closePanel(); if (item("Settings", TEAL)) panel = Panel::Settings;
-    if (!guest) { if (!hosting) { if (item("Invite friends", TEAL)) { std::string err; if (!net.host(err)) toast(err, true); else toast("Friends can join at " + Net::localAddress()); } } else { ui.center("Friends on your network can join at", ui.W / 2, y, 17, MUTE); ui.center(Net::localAddress(), ui.W / 2, y + 22, 28, INK, FONT_BOLD); ui.center(std::to_string(net.guests()) + " joined", ui.W / 2, y + 56, 17, MUTE); y += 88; if (item("Stop hosting", 0x53677A)) net.stop(); } if (item("Save", TEAL) && saveNow()) toast("Saved"); }
+    if (!guest) { if (!hosting) { if (item("Invite friends", TEAL)) { std::string err; if (!net.host(err)) toast(err, true); else toast("Your shop is open to friends on this network"); } } else { 
+            ui.center("Open to friends", ui.W / 2, y, 24, INK, FONT_BOLD); int n = net.guests(); ui.center(n ? std::to_string(n) + (n == 1 ? " friend is here" : " friends are here") : "They pick Join a friend on their PC", ui.W / 2, y + 34, 18, MUTE); y += 88;
+            if (shut) { ui.center("Windows is blocking friends", ui.W / 2, y - 16, 19, CORAL, FONT_BOLD); y += 14; if (item("Let friends in", GOLD) && !Net::unblock()) toast("Windows still needs your OK to let friends in", true); y += 30; }
+            if (item("Stop hosting", 0x53677A)) net.stop(); } if (item("Save", TEAL) && saveNow()) toast("Saved"); }
     if (item(guest ? "Leave" : "Save and quit to title", 0x53677A)) { if (!guest) saveNow(); net.stop(); screen = Screen::Title; panel = Panel::None; status.clear(); builtRev = ~0u; }
 }
 
