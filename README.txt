@@ -1,0 +1,34 @@
+SALTMARKET
+A little grocery on the quay. Run Saltmarket.exe (keep the assets folder next to it).
+
+Your first day
+  1. Lift a delivery box and hold the left button on a shelf to stock it.
+  2. Press E on the window sign to open.
+  3. Press E at the checkout, click each item, then take the money.
+  4. Order more stock at the office desk (or press B).
+  5. After closing time, press E on the sign to end the day.
+
+On foot
+  WASD walk, Shift run, mouse look
+  Left click   lift a box, put goods on a shelf
+  Right click  take goods back
+  E use    G put box down    F toss    Q open box
+  M move or sell furniture    R or wheel turn it    X clear a label
+  B or Tab office computer    Esc pause    F11 full screen
+
+In the Hermit (the truck)
+  WASD drive, Space brake, L lamps, H horn, V view, E get out
+
+Playing with friends (up to 4, same network)
+  Host: Esc, Invite friends. Read out the address it shows.
+  Friends: Join a friend, type that address.
+  Windows may ask to allow the game on your network. Allow private networks.
+
+Saves are in Documents\Saltmarket. Needs Windows 10 or 11 and OpenGL 4.3.
+If it runs slowly, choose Settings, Graphics, Fast.
+
+Building from source (in the saltmarket folder)
+  cmake -S . -B <short path> -G Ninja
+  cmake --build <short path>
+  Models:  blender -b --factory-startup -P tools/build_assets.py -- assets/models.bin
+  Labels:  python tools/build_labels.py src/catalog.cpp assets/labels.png preview.png
