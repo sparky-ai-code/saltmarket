@@ -20,7 +20,7 @@ void Settings::save() const {
 // ---------------------------------------------------------------- set-up
 
 void Game::init(bool snd) {
-    sound = snd; if (!render.init()) platform::fatal("OpenGL could not be set up");
+    sound = snd; touchControls = platform::touchScreen(); if (!render.init()) platform::fatal("OpenGL could not be set up");
     town.init(render); people.init(render); Town::circles(posts);
     const char* sh[] = {"p_box", "p_bag", "p_can", "p_bottle", "p_carton", "p_jar", "p_tub", "p_eggs", "p_round", "p_leafy", "p_roll"}; for (int i = 0; i < 11; i++) shapeMesh[i] = render.mesh(sh[i]);
     const char* fu[] = {"shelf", "fridge", "produce", "freezer", "rack", "till", "selfco", "desk", "palm", "bin", "tank", "lantern"}; for (int i = 0; i < F_COUNT; i++) furnMesh[i] = render.mesh(fu[i]);
@@ -214,6 +214,7 @@ void Game::closePanel() { panel = Panel::None; ui.focus.clear(); }
 
 void Game::update(float dt) {
     dt = std::min(dt, .1f); frameDt = dt; time += dt; frameNo++; fade = std::min(1.f, fade + dt * 1.6f);
+    if (touchControls) touchFrame();
     if (input.pressed[K_F11]) { platform::toggleFullscreen(); set.fullscreen = !set.fullscreen; }
     for (auto& t : toasts) t.age += dt; std::erase_if(toasts, [](const Toast& t) { return t.age > 4.6f; }); for (auto& f : floaters) f.age += dt; std::erase_if(floaters, [](const Floater& f) { return f.age > 1.6f; });
     if (screen != Screen::Play) {
@@ -266,5 +267,10 @@ void Game::draw(int w, int h) {
     if (screen == Screen::Settings) settingsUi(ui.W / 2 - 260, 150);
     if (ui.clicked && sound) audio::play(Snd::Click, .7f);
     if (input.mpressed[0] && !ui.clicked && ui.hot.empty()) ui.focus.clear();
+    if (touchControls) {
+        touchDraw();
+        bool typing = ui.focus == "name" || ui.focus == "shop";  // the phone's keyboard comes up for a name, and only then
+        if (typing != keyboardUp) { keyboardUp = typing; platform::showKeyboard(typing); }
+    }
     render.flushUi();
 }

@@ -1,6 +1,7 @@
 // LAN co-op. Guests find open shops by asking the network, then join one over TCP.
 // The host runs the shop; guests send commands and receive the whole state.
 #pragma once
+#include <cstdint>
 #include <future>
 #include <memory>
 #include "world.h"
@@ -20,7 +21,7 @@ class RoomFinder {
     double searching() const;  // seconds since the search began
   private:
     void ask(bool everyone);
-    uintptr_t sock; std::vector<Room> found; double began = 0, asked = -10, swept = 0; uint32_t nonce = 0;
+    intptr_t sock; std::vector<Room> found; double began = 0, asked = -10, swept = 0; uint32_t nonce = 0;
 };
 
 class Net {
@@ -42,6 +43,6 @@ class Net {
     void send(const Cmd& c);
     bool guestPoll(World& w, std::vector<Event>& ev);         // false when the connection has ended
   private:
-    struct Peer; std::vector<std::unique_ptr<Peer>> peers; uintptr_t listener, answers; Mode m = Mode::Off; int mine = 0; uint64_t id = 0; std::string why;
+    struct Peer; std::vector<std::unique_ptr<Peer>> peers; intptr_t listener, answers; Mode m = Mode::Off; int mine = 0; uint64_t id = 0; std::string why;
     std::future<bool> wall; bool walled = false; double wallT = -10; void answer(const World& w);
 };

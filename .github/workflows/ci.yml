@@ -1,0 +1,167 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulation:
+    name: Simulation tests (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build the simulation tests
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target sim_test -j 4
+      - name: Run the day, staff, save and rules checks
+        run: |
+          for mode in day staff save rules; do
+            echo "== sim_test $mode"
+            build/sim_test "$mode"
+          done
+
+  lan:
+    name: LAN discovery and co-op over sockets (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build the LAN test
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target lan_test -j 4
+      - name: A host and a guest find each other, join, and share state
+        run: |
+          set +e
+          build/lan_test host > host.log 2>&1 &
+          host=$!
+          timeout 120 build/lan_test > guest.log 2>&1
+          guest=$?
+          wait "$host"
+          hostcode=$?
+          cat host.log guest.log
+          [ "$guest" -eq 0 ] && [ "$hostcode" -eq 0 ]
+      - name: Keep the LAN logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: lan-logs
+          path: |
+            host.log
+            guest.log
+          if-no-files-found: warn
+
+  windows:
+    name: Windows build, tests and game self-test
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install MinGW-w64, CMake and Ninja
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
+      - name: Build
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+      - name: Simulation tests
+        shell: msys2 {0}
+        run: |
+          for mode in day staff save rules; do
+            build/sim_test.exe "$mode" || exit 1
+          done
+      - name: Software OpenGL (Mesa llvmpipe, checked against its published SHA-256)
+        shell: msys2 {0}
+        run: |
+          curl -fL -o mesa.7z "https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-mingw.7z"
+          echo "fd4038ac84d1e95b72675178c9fe02b92ae5eb8b8683d3bfe64c21704944e97e  mesa.7z" | sha256sum -c -
+          "/c/Program Files/7-Zip/7z.exe" x -y -omesa mesa.7z > /dev/null
+          cp mesa/x64/*.dll build/
+      - name: The game's self-test, on software OpenGL
+        shell: msys2 {0}
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: build/saltmarket.exe --selftest
+
+  android-build:
+    name: Android APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Java 17 for Gradle
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Android SDK
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+      - name: Pinned SDK packages (platform 36, build-tools 36.0.0, NDK r27, CMake 3.22.1)
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
+      - name: Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+        with:
+          gradle-version: 8.11.1
+      - name: Launcher icon from icon.ico
+        run: python3 tools/make_android_icon.py icon.ico android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+      - name: Build the APK
+        run: gradle --project-dir android :app:assembleRelease --no-daemon --console=plain
+      - name: Check the APK
+        run: bash tools/check_apk.sh android/app/build/outputs/apk/release/app-release.apk
+      - name: Upload the APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Saltmarket-android
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+  android-emulator:
+    name: Android emulator (x86_64, KVM)
+    needs: android-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Download the APK
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Saltmarket-android
+          path: apk
+      - name: Allow KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install, self-test, play by touch, background, relaunch
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-save -noaudio -no-boot-anim -camera-back none
+          script: bash tools/android_ui_test.sh apk/app-release.apk screens
+      - name: Keep the screenshots and logcat
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-emulator-screens
+          path: screens
+          if-no-files-found: warn

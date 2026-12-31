@@ -200,4 +200,12 @@ bool startAudio(std::function<void(float*, int)> fill) {
     return true;
 }
 void stopAudio() { if (audioRun.exchange(false)) audioThread.join(); }
+
+bool touchScreen() { return false; }
+void showKeyboard(bool) {}
+void wifiLock(bool) {}
+bool takeSuspend() { return false; }
+bool takeResume() { return false; }
+unsigned contextGeneration() { return 0; }
+std::string launchMode() { return ""; }
 }  // namespace platform

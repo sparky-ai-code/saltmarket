@@ -5,13 +5,15 @@ layout(location = 3) in vec4 aCol;
 layout(location = 4) in vec4 aMat;
 layout(location = 5) in uvec4 aBone;
 layout(location = 6) in vec4 aWeight;
-// Buffers read as textures: works on every OpenGL 3.3 driver.
+// Data lives in plain 2D textures, read a texel at a time, so the same code runs on OpenGL 3.3 and GLES 3.0.
 struct Inst { vec4 r0, r1, r2; vec4 tint; vec4 misc; };  // misc: label layer, bone base, glow, unused
-uniform samplerBuffer uInsts;
-uniform samplerBuffer uBones;  // per person: 13 bones x 3 rows, then shirt, trousers, skin, hair
-uniform usamplerBuffer uIds;
+uniform sampler2D uInsts;
+uniform sampler2D uBones;  // per person: 13 bones x 3 rows, then shirt, trousers, skin, hair
+uniform usampler2D uIds;
 uniform int uFirst;
-vec4 bone(int i) { return texelFetch(uBones, i); }
+vec4 instTexel(int i) { return texelFetch(uInsts, ivec2(i % DATA_W, i / DATA_W), 0); }
+vec4 bone(int i) { return texelFetch(uBones, ivec2(i % DATA_W, i / DATA_W), 0); }
+int idAt(int i) { return int(texelFetch(uIds, ivec2(i % DATA_W, i / DATA_W), 0).r); }
 uniform mat4 uVP;
 invariant gl_Position;  // depth and colour passes must land on the same pixels
 #ifndef DEPTH_ONLY
@@ -20,8 +22,8 @@ flat out vec4 vTint; flat out float vLayer; flat out float vGlow; flat out int v
 #endif
 vec3 lin(vec3 c) { return raise(c, vec3(2.2)); }
 void main() {
-    int id = int(texelFetch(uIds, uFirst + gl_InstanceID).r) * 5;
-    Inst I = Inst(texelFetch(uInsts, id), texelFetch(uInsts, id + 1), texelFetch(uInsts, id + 2), texelFetch(uInsts, id + 3), texelFetch(uInsts, id + 4));
+    int id = idAt(uFirst + gl_InstanceID) * 5;
+    Inst I = Inst(instTexel(id), instTexel(id + 1), instTexel(id + 2), instTexel(id + 3), instTexel(id + 4));
     vec3 p = aPos, n = aNor;
     int base = int(I.misc.y);
     if (base >= 0) {

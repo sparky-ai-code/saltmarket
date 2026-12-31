@@ -1,5 +1,8 @@
 #include "catalog.h"
 
+#include <cstdio>
+#include <cstdlib>
+
 const std::vector<Licence> LICENCES = {
     {"Pantry Basics", "Oats, pasta, tins and drinks. Every quay shop starts here.", 0, 1},
     {"Dairy & Chilled", "Milk, butter, cheese and eggs. Needs a tall fridge.", 45000, 3},

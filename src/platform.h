@@ -1,9 +1,14 @@
-// Window, input, files, images and sound output on Windows.
+// Window, input, files, images, sound and phone services. Windows and Android each have an implementation.
 #pragma once
+#include <algorithm>
 #include <functional>
+#include <string>
 #include "core.h"
 
 enum Key { K_ESC = 27, K_ENTER = 13, K_TAB = 9, K_SPACE = 32, K_BACK = 8, K_DEL = 46, K_SHIFT = 16, K_CTRL = 17, K_LEFT = 37, K_UP, K_RIGHT, K_DOWN, K_F11 = 122, K_F12 = 123 };
+
+// One finger on a touch screen, in window pixels. A finger keeps its slot until it lifts and the frame ends.
+struct Touch { int id = -1; float x = 0, y = 0, dx = 0, dy = 0; bool down = false, began = false, ended = false; };
 
 struct Input {
     bool down[256] = {}, pressed[256] = {}, released[256] = {};
@@ -11,12 +16,16 @@ struct Input {
     float mx = 0, my = 0, dx = 0, dy = 0, wheel = 0;
     std::string text;
     bool focus = true;
-    void endFrame() { std::fill(pressed, pressed + 256, false); std::fill(released, released + 256, false); for (int i = 0; i < 3; i++) mpressed[i] = mreleased[i] = false; dx = dy = wheel = 0; text.clear(); }
+    Touch touch[10];
+    void endFrame() {
+        std::fill(pressed, pressed + 256, false); std::fill(released, released + 256, false); for (int i = 0; i < 3; i++) mpressed[i] = mreleased[i] = false; dx = dy = wheel = 0; text.clear();
+        for (auto& t : touch) { t.began = false; t.dx = t.dy = 0; if (t.ended) t = Touch{}; }
+    }
 };
 
 namespace platform {
 bool create(int w, int h, const char* title, bool visible);
-bool pump(Input& in);  // false once the window has been closed
+bool pump(Input& in);  // false once the window has been closed or the app is finishing
 void swap();
 void size(int& w, int& h);
 void captureMouse(bool on);
@@ -31,7 +40,7 @@ std::string readFile(const std::string& path);
 bool loadImage(const std::string& path, int& w, int& h, std::vector<uint8_t>& rgba);
 
 struct GlyphBitmap { int w = 0, h = 0, ox = 0, oy = 0; float advance = 0; std::vector<uint8_t> on; };
-// Rasterises one character with an installed Windows font at `px` pixels per em.
+// Rasterises one character with an installed font at `px` pixels per em.
 struct FontFace { void* dc = nullptr; void* font = nullptr; float ascent = 0, height = 0; };
 FontFace openFont(const wchar_t* name, int weight, int px);
 GlyphBitmap glyph(const FontFace& f, uint32_t ch);
@@ -39,4 +48,13 @@ void closeFont(FontFace& f);
 
 bool startAudio(std::function<void(float* stereo, int frames)> fill);  // called on the audio thread, 44.1 kHz
 void stopAudio();
+
+// Phone services. On Windows these do nothing.
+bool touchScreen();             // true on a phone: touch controls replace the keyboard and mouse
+void showKeyboard(bool on);     // the phone's text keyboard, for typing a name
+void wifiLock(bool on);         // keeps Wi-Fi passing the broadcasts that friends' shops are found by
+bool takeSuspend();             // the app went to the background: save now
+bool takeResume();              // the app came back
+unsigned contextGeneration();   // changes when the graphics context was made again, so every GL object must be rebuilt
+std::string launchMode();       // a start-up argument such as --selftest, given as an intent extra on Android
 }

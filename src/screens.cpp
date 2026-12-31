@@ -66,7 +66,7 @@ void Game::joinUi() {
     if (more) ui.noClip();
     if (rooms.empty()) {
         ui.rect(x + 40, top, w - 80, view, SAND, 1, 12); float cy = top + 70; for (int k = 0; k < 3; k++) { float p = float(std::fmod(platform::now() * .5 + k / 3.0, 1.0)), d = 24 + p * 96; ui.rect(ui.W / 2 - d / 2, cy - d / 2, d, d, TEAL, (1 - p) * .8f, d / 2, 3); } ui.rect(ui.W / 2 - 9, cy - 9, 18, 18, TEAL, 1, 9);
-        ui.center("Your friend's shop will appear here", ui.W / 2, top + 146, 24, INK, FONT_BOLD); ui.center("On their PC: open the shop, press Esc and pick Invite friends.", ui.W / 2, top + 186, 19, MUTE); ui.center("Both PCs need to be on the same network.", ui.W / 2, top + 212, 19, MUTE);
+        ui.center("Your friend's shop will appear here", ui.W / 2, top + 146, 24, INK, FONT_BOLD); ui.center(touchControls ? "On their phone or PC: open the shop, tap Pause and pick Invite friends." : "On their PC: open the shop, press Esc and pick Invite friends.", ui.W / 2, top + 186, 19, MUTE); ui.center("Both PCs need to be on the same network.", ui.W / 2, top + 212, 19, MUTE);
         if (finder.searching() > 8) { ui.center("Nothing yet? Their pause menu says if Windows is blocking friends.", ui.W / 2, top + 262, 19, CORAL, FONT_BOLD); ui.center("Both PCs need the same version of the game.", ui.W / 2, top + 288, 19, MUTE); }
     }
     if (ui.button("Back", x + 40, y + 480, 130, 46, 0x53677A)) { screen = Screen::Title; status.clear(); } if (!status.empty()) ui.text(status, x + 194, y + 492, 19, CORAL, FONT_BOLD);
@@ -92,6 +92,7 @@ void Game::pauseUi() {
 // ---------------------------------------------------------------- HUD
 
 void Game::prompt(const std::vector<std::pair<std::string, std::string>>& keys) {
+    if (touchControls) return;  // on a phone the touch buttons carry the same words
     float w = 0; for (auto& [k, t] : keys) w += std::max(34.f, ui.width(k, 18, FONT_BOLD) + 18) + 10 + ui.width(t, 20) + 26; float x = (ui.W - w + 26) / 2, y = ui.H - 92; if (keys.empty()) return; ui.rect(x - 18, y - 10, w + 10, 54, 0x0F2233, .66f, 14);
     for (auto& [k, t] : keys) { float kw = std::max(34.f, ui.width(k, 18, FONT_BOLD) + 18); ui.rect(x, y + 2, kw, 32, 0xBFAF8E, 1, 7); ui.rect(x, y, kw, 31, PAPER, 1, 7); ui.center(k, x + kw / 2, y + 5, 18, INK, FONT_BOLD); x += kw + 10; ui.text(t, x, y + 4, 20, 0xFFF6E3); x += ui.width(t, 20) + 26; }
 }

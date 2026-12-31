@@ -3,3 +3,14 @@ build/
 *.sav
 *.ppm
 preview.png
+# Android build output, and the launcher icon the CI makes from icon.ico
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties
+android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+build-android/
+screens/
+apk/
+*.apk

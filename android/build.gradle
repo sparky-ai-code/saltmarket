@@ -1,0 +1,4 @@
+// Versions are pinned here and in the CI workflow: AGP 8.9.1 runs on Gradle 8.11.1.
+plugins {
+    id 'com.android.application' version '8.9.1' apply false
+}

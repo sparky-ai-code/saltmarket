@@ -1,5 +1,7 @@
 // Ties the simulation to a player: controls, aiming, camera, screens and sound.
 #pragma once
+#include <cstdio>
+#include <cstdlib>
 #include <unordered_map>
 #include "audio.h"
 #include "net.h"
@@ -8,7 +10,7 @@
 
 inline const Renderer::Quality SAFE_QUALITY = {.72f, 1, false};
 inline const Renderer::Quality QUALITY[3] = {{.72f, 1, false}, {.85f, 2, true}, {1.f, 4, true}};  // Fast, Good, Best
-struct Settings { std::string name = "Skipper"; float master = .8f, music = .45f, effects = .9f, sens = 1, fov = 72; int quality = 1; bool fullscreen = false, vsync = true, bob = true; uint8_t look = 7; void load(); void save() const; };
+struct Settings { std::string name = "Skipper"; float master = .8f, music = .45f, effects = .9f, sens = 1, fov = 72; int quality = platform::touchScreen() ? 0 : 1; bool fullscreen = false, vsync = true, bob = true; uint8_t look = 7; void load(); void save() const; };
 
 enum class Screen : uint8_t { Title, Slots, Join, Settings, Play };
 enum class Panel : uint8_t { None, Pause, Computer, Price, Summary, Settings };
@@ -51,6 +53,13 @@ class Game {
     void send(const Cmd& c); void send(C t, int a = 0, int b = 0, int c = 0, int d = 0);
     Player& me() { return world.players[size_t(std::max(0, net.mode() == Net::Mode::Guest ? net.me() : 0))]; }
     int myIndex() const { return std::max(0, net.mode() == Net::Mode::Guest ? net.me() : 0); }
+
+    // phones: the app leaving and returning, and touch controls that press the same keys and clicks
+    void suspend(); void resume(); int savedSlot() const { return slot; }
+    struct TouchButton { std::string label, name; int key = -1, mouse = -1; float x = 0, y = 0, w = 0, h = 0; bool primary = false; };
+    bool touchControls = false, keyboardUp = false, wifiUp = false; std::vector<TouchButton> touchBtns; std::vector<bool> touchHeld;
+    int touchRole[10] = {}, touchIndex[10] = {}, stickSlot = -1; float stickX = 0, stickY = 0; bool touchKeys[256] = {}, touchMice[3] = {};
+    void touchFrame(); void touchDraw(); void setKey(int k, bool on); void setMouse(int b, bool on); std::vector<TouchButton> touchLayout();
     Target target; vec3 feet{4, 0, -2.6f}; float yaw = 0, pitch = 0; struct { bool on = false; int kind = 0, moveId = 0, rot = 0, gx = 0, gz = 0; bool ok = false; const char* why = ""; } place;
     bool driving() const { return world.truck.driver == myIndex(); }
     std::array<int, 40> cart{}; bool pickup = false; float time = 0; bool hud = true, freeze = false; int priceProduct = 0; Net net; RoomFinder finder; int cash = 0; std::string typed; float scroll[8] = {};

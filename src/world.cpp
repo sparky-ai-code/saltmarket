@@ -1,6 +1,7 @@
 #include "world.h"
 
 #include <cstdio>
+#include <cstdlib>
 
 const char* bubbleText(Bubble b) {
     switch (b) {

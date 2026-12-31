@@ -1,0 +1,56 @@
+// The game is C++ built by the existing CMakeLists.txt; this project only packages it.
+// Release builds use a key from the environment when one is given (SALTMARKET_KEYSTORE and its passwords);
+// otherwise the APK is signed with the debug key, which still installs on any phone.
+plugins {
+    id 'com.android.application'
+}
+
+def keystore = System.getenv('SALTMARKET_KEYSTORE')
+
+android {
+    namespace 'com.saltmarket.game'
+    compileSdk 36
+    ndkVersion '27.0.12077973'
+
+    defaultConfig {
+        applicationId 'com.saltmarket.game'
+        minSdk 26
+        targetSdk 36
+        versionCode 3
+        versionName '1.2'
+        ndk {
+            abiFilters 'arm64-v8a', 'x86_64'
+        }
+    }
+
+    signingConfigs {
+        release {
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv('SALTMARKET_STORE_PASSWORD')
+                keyAlias System.getenv('SALTMARKET_KEY_ALIAS')
+                keyPassword System.getenv('SALTMARKET_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keystore ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path '../../CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs = ['../../assets']
+        }
+    }
+}
