@@ -51,6 +51,7 @@ void stopAudio();
 
 // Phone services. On Windows these do nothing.
 bool touchScreen();             // true on a phone: touch controls replace the keyboard and mouse
+float uiDensity();              // pixels per dp on a phone, so one interface unit is one dp; 0 on desktop
 void showKeyboard(bool on);     // the phone's text keyboard, for typing a name
 void wifiLock(bool on);         // keeps Wi-Fi passing the broadcasts that friends' shops are found by
 bool takeSuspend();             // the app went to the background: save now

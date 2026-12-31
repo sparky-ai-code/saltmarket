@@ -18,17 +18,6 @@ void rebuild(std::unique_ptr<Game>& g, bool sound) {
     if (playing) { fresh->startSlot(slot, false); fresh->panel = Panel::Pause; }
     g = std::move(fresh);
 }
-// Phones have no console, so the state of the shop goes to the log now and then for tests to read.
-std::string stateLine(Game& g) {
-    int stock = 0; for (auto& f : g.world.furn) for (auto& s : f.slots) stock += s.count;
-    static const char* screens[] = {"title", "slots", "join", "settings", "play"};
-    static const char* panels[] = {"none", "pause", "computer", "price", "summary", "settings"};
-    return std::string("state screen=") + screens[int(g.screen)] + " panel=" + panels[int(g.panel)] + " shop=" + g.world.shopName +
-           " day=" + std::to_string(g.world.day) + " money=" + std::to_string(g.world.money) + " open=" + std::to_string(int(g.world.open)) +
-           " holding=" + std::to_string(g.me().box != 0) + " stock=" + std::to_string(stock) + " served=" + std::to_string(g.world.today.served) +
-           " minute=" + std::to_string(int(g.world.minute)) + " x=" + std::to_string(int(g.feet.x * 100)) + " z=" + std::to_string(int(g.feet.z * 100)) +
-           " yaw=" + std::to_string(int(g.yaw * 100)) + " target=" + std::to_string(int(g.target.kind));
-}
 }  // namespace
 
 int runGame(int argc, char** argv) {
@@ -59,7 +48,7 @@ int runGame(int argc, char** argv) {
             else if (slow > 4 && ms > 24 && quality > 0 && !safe) { g->set.quality--; slow = 0; g->toast("Graphics turned down to keep things smooth"); platform::log("graphics turned down, " + std::to_string(int(ms)) + " ms a frame"); } if (quick > 6 && s < full - .01f) { s = std::min(full, s + .05f); quick = 0; }
         }
         double t = platform::now(); float dt = float(t - last); last = t; g->update(dt); int w, h; platform::size(w, h); g->draw(w, h);
-        if (phone) { g->render.gpuMs = (platform::now() - frameStart) * 1000; if ((logged += dt) > 2) { logged = 0; platform::log(stateLine(*g)); } }
+        if (phone) { g->render.gpuMs = (platform::now() - frameStart) * 1000; if ((logged += dt) > 2) { logged = 0; platform::log(g->stateLine()); platform::log(g->buttonsLine()); } }
         if (hidden && g->input.pressed[0x7B]) g->render.saveImage(platform::savePath("shot.ppm"));  // F12
         platform::swap();
         if (!told && platform::now() > 12) { told = true; platform::log("running, " + std::to_string(g->render.gpuMs) + " ms a frame at scale " + std::to_string(g->render.quality.scale)); }

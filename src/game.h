@@ -21,6 +21,8 @@ struct Target { enum Kind : uint8_t { None, Box, Slot, RackSlot, Furniture, Sign
 class Ui {  // immediate-mode widgets on a canvas 900 units tall
   public:
     Renderer* r = nullptr; Input* in = nullptr; float s = 1, W = 1600, H = 900; bool active = true; std::string hot, focus; float clip[4] = {0, 0, 1e5f, 1e5f}; bool clicked = false;
+    // phones: one unit is one dp, the page can be panned by `oy`, and touch targets are at least 48 dp
+    bool touch = false; float density = 2.625f, oy = 0, maxY = 0, contentH = 0; std::vector<std::array<float, 4>> pans, prevPans;  // pans: scroll lists this frame, in page units
     void begin(Renderer& rr, Input& i, int w, int h);
     void rect(float x, float y, float w, float h, uint32_t c, float a = 1, float rad = 0, float border = 0, float blur = 0);
     void card(float x, float y, float w, float h, uint32_t c = 0xFBF4E4, float rad = 14);
@@ -36,7 +38,7 @@ class Ui {  // immediate-mode widgets on a canvas 900 units tall
     void setClip(float x, float y, float w, float h); void noClip();
     float width(const std::string& t, float size, FontId f = FONT_UI) const { return r->textWidth(t, size, f); }
     float mx() const { return in->mx / s; }
-    float my() const { return in->my / s; }
+    float my() const { return in->my / s + oy; }
 };
 
 class Game {
@@ -58,6 +60,8 @@ class Game {
     void suspend(); void resume(); int savedSlot() const { return slot; }
     struct TouchButton { std::string label, name; int key = -1, mouse = -1; float x = 0, y = 0, w = 0, h = 0; bool primary = false; };
     bool touchControls = false, keyboardUp = false, wifiUp = false; std::vector<TouchButton> touchBtns; std::vector<bool> touchHeld;
+    float pageOy = 0; unsigned pageKey = ~0u;  // how far the open screen is panned, and which screen it belongs to
+    std::string stateLine(); std::string buttonsLine();  // what the emulator test reads from the log; positions are in 1/100 metre
     int touchRole[10] = {}, touchIndex[10] = {}, stickSlot = -1; float stickX = 0, stickY = 0; bool touchKeys[256] = {}, touchMice[3] = {};
     void touchFrame(); void touchDraw(); void setKey(int k, bool on); void setMouse(int b, bool on); std::vector<TouchButton> touchLayout();
     Target target; vec3 feet{4, 0, -2.6f}; float yaw = 0, pitch = 0; struct { bool on = false; int kind = 0, moveId = 0, rot = 0, gx = 0, gz = 0; bool ok = false; const char* why = ""; } place;

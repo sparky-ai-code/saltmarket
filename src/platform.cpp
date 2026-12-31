@@ -202,6 +202,7 @@ bool startAudio(std::function<void(float*, int)> fill) {
 void stopAudio() { if (audioRun.exchange(false)) audioThread.join(); }
 
 bool touchScreen() { return false; }
+float uiDensity() { return 0; }
 void showKeyboard(bool) {}
 void wifiLock(bool) {}
 bool takeSuspend() { return false; }

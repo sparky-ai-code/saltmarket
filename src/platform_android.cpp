@@ -2,6 +2,7 @@
 // (fonts, PNG decoding, the Wi-Fi multicast lock, the soft keyboard's characters, the start-up intent).
 #include <aaudio/AAudio.h>
 #include <android/asset_manager.h>
+#include <android/configuration.h>
 #include <android/bitmap.h>
 #include <android/input.h>
 #include <android/keycodes.h>
@@ -394,6 +395,11 @@ void stopAudio() {
 }
 
 bool touchScreen() { return true; }
+float uiDensity() {
+    int dpi = app && app->config ? AConfiguration_getDensity(app->config) : 0;
+    if (dpi <= 0 || dpi > 1000) dpi = 160;  // "any" or unknown: assume the baseline density
+    return float(dpi) / 160.f;
+}
 void showKeyboard(bool on) { if (act) { if (on) ANativeActivity_showSoftInput(act, 0x2); else ANativeActivity_hideSoftInput(act, 0); } }
 void wifiLock(bool on) {
     JNIEnv* env = jni(); if (!env || !act) return;

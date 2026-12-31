@@ -20,7 +20,8 @@ void Settings::save() const {
 // ---------------------------------------------------------------- set-up
 
 void Game::init(bool snd) {
-    sound = snd; touchControls = platform::touchScreen(); if (!render.init()) platform::fatal("OpenGL could not be set up");
+    sound = snd; touchControls = platform::touchScreen(); ui.touch = touchControls; ui.density = platform::uiDensity() > 0 ? platform::uiDensity() : 2.625f;
+    if (!render.init()) platform::fatal("OpenGL could not be set up");
     town.init(render); people.init(render); Town::circles(posts);
     const char* sh[] = {"p_box", "p_bag", "p_can", "p_bottle", "p_carton", "p_jar", "p_tub", "p_eggs", "p_round", "p_leafy", "p_roll"}; for (int i = 0; i < 11; i++) shapeMesh[i] = render.mesh(sh[i]);
     const char* fu[] = {"shelf", "fridge", "produce", "freezer", "rack", "till", "selfco", "desk", "palm", "bin", "tank", "lantern"}; for (int i = 0; i < F_COUNT; i++) furnMesh[i] = render.mesh(fu[i]);
@@ -256,17 +257,23 @@ void Game::draw(int w, int h) {
     list.clear(); scene(v, play); Lighting l = town.light(v, v.minute, time); l.fade = play ? fade : 1; if (play && panel != Panel::None) l.sat = .82f; render.frame(list, cam, l, time);
     if (smoothed.size() > 200) std::erase_if(smoothed, [&](auto& s) { return s.second.seen + 60 < frameNo; });
     ui.clicked = false;
+    // a new screen or panel starts at the top; the page can be panned only as far as its last frame reached
+    unsigned key = unsigned(screen) * 16 + unsigned(panel) + (me().till ? 100u : 0u);
+    if (key != pageKey) { pageKey = key; pageOy = 0; }
+    pageOy = clampv(pageOy, 0.f, std::max(0.f, ui.contentH - ui.H + 12));
+    ui.oy = play ? 0.f : pageOy;
     switch (screen) {
         case Screen::Title: titleUi(); break; case Screen::Slots: slotsUi(); break; case Screen::Join: joinUi(); break; case Screen::Settings: titleUi(); break;
         case Screen::Play:
             if (net.mode() == Net::Mode::Guest && net.me() < 1) { ui.card(ui.W / 2 - 220, 400, 440, 90); ui.center("Joining the shop...", ui.W / 2, 430, 26, 0x22384F, FONT_BOLD); break; }
-            if (hud) hudUi(); if (panel == Panel::None && me().till) tillUi();
+            if (hud) hudUi(); ui.oy = pageOy; if (panel == Panel::None && me().till) tillUi();
             if (panel == Panel::Pause || panel == Panel::Settings) pauseUi(); else if (panel == Panel::Computer) computerUi(); else if (panel == Panel::Price) priceUi(); else if (panel == Panel::Summary) summaryUi();
             break;
     }
     if (screen == Screen::Settings) settingsUi(ui.W / 2 - 260, 150);
     if (ui.clicked && sound) audio::play(Snd::Click, .7f);
     if (input.mpressed[0] && !ui.clicked && ui.hot.empty()) ui.focus.clear();
+    ui.oy = 0;  // the buttons and stick stay where the thumbs are
     if (touchControls) {
         touchDraw();
         bool typing = ui.focus == "name" || ui.focus == "shop";  // the phone's keyboard comes up for a name, and only then

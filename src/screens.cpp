@@ -6,29 +6,34 @@ constexpr int THUMB_FURN = 40, THUMB_ROLE = 54, THUMB_CREW = 60;
 // ---------------------------------------------------------------- widgets
 
 static vec4 rgba(uint32_t c, float a) { return {float(c >> 16 & 255) / 255, float(c >> 8 & 255) / 255, float(c & 255) / 255, a}; }
-void Ui::begin(Renderer& rr, Input& i, int w, int h) { r = &rr; in = &i; s = std::min(float(h) / 900, float(w) / 1280); W = w / s; H = h / s; noClip(); hot.clear(); }
-void Ui::rect(float x, float y, float w, float h, uint32_t c, float a, float rad, float border, float blur) { r->uiRect(x * s, y * s, w * s, h * s, rgba(c, a), rad * s, border * s, blur * s); }
+void Ui::begin(Renderer& rr, Input& i, int w, int h) {
+    r = &rr; in = &i; s = touch ? density : std::min(float(h) / 900, float(w) / 1280); W = w / s; H = h / s; noClip(); hot.clear();
+    contentH = maxY; maxY = 0; prevPans = pans; pans.clear();
+}
+void Ui::rect(float x, float y, float w, float h, uint32_t c, float a, float rad, float border, float blur) { maxY = std::max(maxY, y + h); r->uiRect(x * s, (y - oy) * s, w * s, h * s, rgba(c, a), rad * s, border * s, blur * s); }
 void Ui::card(float x, float y, float w, float h, uint32_t c, float rad) { rect(x, y + 5, w, h, 0x0B1722, .30f, rad, 0, 14); rect(x, y, w, h, c, 1, rad); }
-void Ui::text(const std::string& t, float x, float y, float size, uint32_t c, FontId f, float a) { r->uiText(t, x * s, y * s, size * s, rgba(c, a), f); }
+void Ui::text(const std::string& t, float x, float y, float size, uint32_t c, FontId f, float a) { maxY = std::max(maxY, y + size); r->uiText(t, x * s, (y - oy) * s, size * s, rgba(c, a), f); }
 void Ui::center(const std::string& t, float x, float y, float size, uint32_t c, FontId f, float a) { text(t, x - width(t, size, f) / 2, y, size, c, f, a); }
 void Ui::right(const std::string& t, float x, float y, float size, uint32_t c, FontId f, float a) { text(t, x - width(t, size, f), y, size, c, f, a); }
 float Ui::wrap(const std::string& t, float x, float y, float w, float size, uint32_t c, FontId f) { std::string line, word; auto flush = [&] { text(line, x, y, size, c, f); y += size * 1.28f; line.clear(); }; for (size_t i = 0; i <= t.size(); i++) { if (i < t.size() && t[i] != ' ') { word += t[i]; continue; } if (!line.empty() && width(line + " " + word, size, f) > w) flush(); line += (line.empty() ? "" : " ") + word; word.clear(); } if (!line.empty()) flush(); return y; }
-void Ui::thumb(int slot, float x, float y, float w, float h, float a) { r->uiThumb(slot, x * s, y * s, w * s, h * s, {1, 1, 1, a}); }
+void Ui::thumb(int slot, float x, float y, float w, float h, float a) { r->uiThumb(slot, x * s, (y - oy) * s, w * s, h * s, {1, 1, 1, a}); }
 bool Ui::over(float x, float y, float w, float h) const { float a = mx(), b = my(); return active && a >= x && b >= y && a < x + w && b < y + h && a >= clip[0] && b >= clip[1] && a < clip[2] && b < clip[3]; }
-void Ui::setClip(float x, float y, float w, float h) { clip[0] = x; clip[1] = y; clip[2] = x + w; clip[3] = y + h; r->uiClip(x * s, y * s, (x + w) * s, (y + h) * s); }
+void Ui::setClip(float x, float y, float w, float h) { clip[0] = x; clip[1] = y; clip[2] = x + w; clip[3] = y + h; r->uiClip(x * s, (y - oy) * s, (x + w) * s, (y + h - oy) * s); }
 void Ui::noClip() { clip[0] = clip[1] = 0; clip[2] = clip[3] = 1e5f; if (r) r->uiNoClip(); }
 static uint32_t shadeOf(uint32_t c, float k) { auto f = [&](uint32_t v) { return uint32_t(clampv(float(v & 255) * k, 0.f, 255.f)); }; return f(c >> 16) << 16 | f(c >> 8) << 8 | f(c); }
 bool Ui::button(const std::string& t, float x, float y, float w, float h, uint32_t c, bool on, float size) {
+    if (touch) { if (w < 48) { x -= (48 - w) / 2; w = 48; } if (h < 48) { y -= (48 - h) / 2; h = 48; } }  // 48 dp to touch, drawn and hit alike
     bool o = over(x, y, w, h); if (o) hot = t; bool light = ((c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255)) / 10 > 175; uint32_t ink = light ? INK : 0xFFF8E8; float rad = std::min(10.f, h / 2);
     if (!on) { rect(x, y, w, h, 0xCFC6B4, .8f, rad); center(t, x + w / 2, y + h / 2 - size * .60f, size, 0x8B8778, FONT_BOLD); return false; }
     bool dn = o && in->mdown[0]; rect(x, y + 3, w, h, shadeOf(c, .72f), 1, rad); rect(x, y + (dn ? 2.f : 0.f), w, h, o ? shadeOf(c, 1.08f) : c, 1, rad); center(t, x + w / 2, y + (dn ? 2.f : 0.f) + h / 2 - size * .60f, size, ink, FONT_BOLD);
     if (o && in->mpressed[0]) { clicked = true; return true; } return false;
 }
 bool Ui::slider(const std::string& id, float x, float y, float w, float& v, float lo, float hi) {
-    bool o = over(x - 10, y - 12, w + 20, 32); if (o && in->mpressed[0]) focus = id; if (o) hot = id; float t = (v - lo) / (hi - lo); rect(x, y, w, 8, 0xD8CCB2, 1, 4); rect(x, y, w * t, 8, TEAL, 1, 4); rect(x + w * t - 11, y - 7, 22, 22, INK, 1, 11); rect(x + w * t - 7, y - 3, 14, 14, PAPER, 1, 7);
+    bool o = touch ? over(x - 18, y - 26, w + 36, 52) : over(x - 10, y - 12, w + 20, 32); if (o && in->mpressed[0]) focus = id; if (o) hot = id; float t = (v - lo) / (hi - lo); rect(x, y, w, 8, 0xD8CCB2, 1, 4); rect(x, y, w * t, 8, TEAL, 1, 4); rect(x + w * t - 11, y - 7, 22, 22, INK, 1, 11); rect(x + w * t - 7, y - 3, 14, 14, PAPER, 1, 7);
     if (focus == id && in->mdown[0]) { v = clampv(lo + (hi - lo) * (mx() - x) / w, lo, hi); return true; } if (focus == id && !in->mdown[0]) focus.clear(); return false;
 }
 bool Ui::field(const std::string& id, float x, float y, float w, float h, std::string& v, size_t n) {
+    if (touch && h < 48) { y -= (48 - h) / 2; h = 48; }
     bool o = over(x, y, w, h); if (o) hot = id; if (in->mpressed[0]) { if (o) focus = id; else if (focus == id) focus.clear(); } bool on = focus == id; rect(x, y, w, h, WHITE, 1, 8); rect(x, y, w, h, on ? TEAL : 0xCDBF9F, 1, 8, 2.5f); text(v + (on && std::fmod(platform::now(), 1.0) < .5 ? "|" : ""), x + 12, y + h / 2 - 12, 20, INK, FONT_BOLD);
     if (!on) return false; for (char c : in->text) if (v.size() < n) v += c; if (in->pressed[K_BACK] && !v.empty()) v.pop_back(); if (in->pressed[K_ENTER]) { focus.clear(); return true; } return false;
 }
@@ -162,7 +167,7 @@ void Game::summaryUi() {
 
 // ---------------------------------------------------------------- the office computer
 
-float Game::scrollArea(int id, float x, float y, float w, float h, float content) { float& s = scroll[id]; if (ui.over(x, y, w, h)) s -= input.wheel * 90; s = clampv(s, 0.f, std::max(0.f, content - h)); if (content > h) { float bh = h * h / content; ui.rect(x + w - 8, y + (h - bh) * s / (content - h), 6, bh, 0xB9AB8C, 1, 3); } ui.setClip(x, y, w, h); return s; }
+float Game::scrollArea(int id, float x, float y, float w, float h, float content) { float& s = scroll[id]; ui.pans.push_back({x, y, w, h}); if (ui.over(x, y, w, h)) s -= input.wheel * 90; s = clampv(s, 0.f, std::max(0.f, content - h)); if (content > h) { float bh = h * h / content; ui.rect(x + w - 8, y + (h - bh) * s / (content - h), 6, bh, 0xB9AB8C, 1, 3); } ui.setClip(x, y, w, h); return s; }
 
 void Game::computerUi() {
     ui.rect(0, 0, ui.W, ui.H, 0x0F2233, .45f); float w = std::min(1240.f, ui.W - 60), h = 760, x = (ui.W - w) / 2, y = 80; ui.card(x, y, w, h, PAPER, 18); ui.rect(x, y, 206, h, INK, 1, 18); ui.rect(x + 180, y, 26, h, INK); ui.text("Office", x + 28, y + 24, 36, 0xFFF3DC, FONT_SIGN); const char* n[] = {"Order stock", "Prices", "Fittings", "Licences", "Crew", "The shop", "Money"};

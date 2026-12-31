@@ -4,8 +4,8 @@
 
 namespace {
 enum Role : int { NONE, BUTTON, STICK, LOOK, POINTER };
-constexpr float BTN = 104, GAP = 10, EDGE = 24;  // canvas units: about 48 dp on a phone
-constexpr float STICK_R = 80, LOOK_GAIN = 2.2f;  // look turns about one radian per 400 px of drag
+constexpr float BTN = 76, GAP = 6, EDGE = 10;  // dp: each button is well over 48 dp
+constexpr float STICK_R = 60, LOOK_GAIN = 2.2f;  // look turns about one radian per 400 px of drag
 constexpr uint32_t INK = 0x22384F, PAPER = 0xFBF4E4, CORAL = 0xE8735A, SLATE = 0x35506B, TEAL = 0x2F9C95;
 
 bool inside(const Game::TouchButton& b, float x, float y) { return x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h; }
@@ -136,7 +136,11 @@ void Game::touchFrame() {
             Touch& t = input.touch[i];
             if (first < 0) first = i;
             if (t.down || t.began) down = true;
-            if (t.down && t.dy != 0) input.wheel += -t.dy / (90 * s);
+            if (t.down && t.dy != 0) {  // a drag scrolls the list under the thumb, or else pans the page
+                float px = t.x / s, py = t.y / s + pageOy; bool inList = false;
+                for (auto& p : ui.prevPans) inList |= px >= p[0] && px < p[0] + p[2] && py >= p[1] && py < p[1] + p[3];
+                if (inList) input.wheel += -t.dy / (90 * s); else pageOy -= t.dy / s;
+            }
         }
         if (first >= 0) { input.mx = input.touch[first].x; input.my = input.touch[first].y; }
         setMouse(0, down);
@@ -156,7 +160,48 @@ void Game::touchDraw() {
         uint32_t fill = t.primary ? CORAL : t.key == K_ESC || t.key == K_SHIFT ? SLATE : PAPER, ink = light ? 0xFFF8E8 : INK;
         ui.rect(t.x, t.y + 4, t.w, t.h, 0x0B1722, .3f, 16, 0, 8);
         ui.rect(t.x, t.y, t.w, t.h, held ? TEAL : fill, held ? 1.f : .9f, 16);
-        ui.center(t.name, t.x + t.w / 2, t.y + 8, 15, ink, FONT_BOLD, .8f);
-        ui.wrap(t.label, t.x + 10, t.y + 30, t.w - 20, 16, ink, FONT_BOLD);
+        ui.center(t.name, t.x + t.w / 2, t.y + 6, 13, ink, FONT_BOLD, .8f);
+        ui.wrap(t.label, t.x + 6, t.y + 22, t.w - 12, 15, ink, FONT_BOLD);
     }
+}
+
+// ---------------------------------------------------------------- what the log says, for tests
+
+namespace {
+std::string hundredths(float v) { return std::to_string(int(v * 100 + (v >= 0 ? .5f : -.5f))); }
+std::string underscored(std::string s) { std::replace(s.begin(), s.end(), ' ', '_'); return s; }
+}  // namespace
+
+std::string Game::stateLine() {
+    int stock = 0; for (auto& f : world.furn) for (auto& s : f.slots) stock += s.count;
+    static const char* screens[] = {"title", "slots", "join", "settings", "play"};
+    static const char* panels[] = {"none", "pause", "computer", "price", "summary", "settings"};
+    Furn* till = world.findFurn(me().till); int phase = till ? int(till->till.phase) : -1, total = till ? till->till.total : 0;
+    const Box* ground = nullptr; for (auto& b : world.boxes) if (!ground && b.at == BoxAt::Ground) ground = &b;
+    Furn* shelf = nullptr; Furn* counter = nullptr;
+    for (auto& f : world.furn) { if (!shelf && f.kind == F_SHELF) shelf = &f; if (!counter && f.kind == F_TILL) counter = &f; }
+    std::string out = std::string("state screen=") + screens[int(screen)] + " panel=" + panels[int(panel)] + " shop=" + underscored(world.shopName) +
+                      " day=" + std::to_string(world.day) + " money=" + std::to_string(world.money) + " open=" + std::to_string(int(world.open)) +
+                      " holding=" + std::to_string(me().box != 0) + " stock=" + std::to_string(stock) + " served=" + std::to_string(world.today.served) +
+                      " minute=" + std::to_string(int(world.minute)) + " x=" + hundredths(feet.x) + " z=" + hundredths(feet.z) + " yaw=" + hundredths(yaw) +
+                      " pitch=" + hundredths(pitch) + " target=" + std::to_string(int(target.kind)) + " W=" + std::to_string(int(ui.W)) + " H=" + std::to_string(int(ui.H)) +
+                      " scale=" + std::to_string(ui.s) + " oy=" + std::to_string(int(pageOy)) + " kb=" + std::to_string(int(keyboardUp)) +
+                      " till=" + std::to_string(phase) + " total=" + std::to_string(total) + " card=" + std::to_string(int(till && till->till.card)) +" drv=" + std::to_string(int(world.truck.driver)) +
+                      " tx=" + hundredths(world.truck.pos.x) + " tz=" + hundredths(world.truck.pos.z);
+    if (ground) out += " bx=" + hundredths(ground->pos.x) + " by=" + hundredths(ground->pos.y) + " bz=" + hundredths(ground->pos.z);
+    if (shelf) {
+        vec3 front = shelf->toWorld({-.3f, 0, 1.3f}), aim = shelf->toWorld(shelf->def().slots[0].pos);
+        out += " sx=" + hundredths(front.x) + " sz=" + hundredths(front.z) + " ax=" + hundredths(aim.x) + " ay=" + hundredths(aim.y) + " az=" + hundredths(aim.z);
+    }
+    if (counter) {
+        vec3 stand = counter->toWorld({0, 0, -1.4f}), look = counter->toWorld({0, .6f, .3f});
+        out += " csx=" + hundredths(stand.x) + " csz=" + hundredths(stand.z) + " cax=" + hundredths(look.x) + " cay=" + hundredths(look.y) + " caz=" + hundredths(look.z);
+    }
+    return out;
+}
+
+std::string Game::buttonsLine() {
+    std::string out = "buttons";
+    for (auto& b : touchBtns) out += " " + underscored(b.name) + "@" + std::to_string(int(b.x)) + "," + std::to_string(int(b.y)) + "," + std::to_string(int(b.w)) + "," + std::to_string(int(b.h));
+    return out;
 }
