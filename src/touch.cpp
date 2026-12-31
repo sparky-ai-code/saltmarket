@@ -3,7 +3,7 @@
 #include "game.h"
 
 namespace {
-enum Role : int { NONE, BUTTON, STICK, LOOK, POINTER };
+enum Role : int { ROLE_NONE, ROLE_BUTTON, ROLE_STICK, ROLE_LOOK, ROLE_POINTER };
 constexpr float BTN = 76, GAP = 6, EDGE = 10;  // dp: each button is well over 48 dp
 constexpr float STICK_R = 60, LOOK_GAIN = 2.2f;  // look turns about one radian per 400 px of drag
 constexpr uint32_t INK = 0x22384F, PAPER = 0xFBF4E4, CORAL = 0xE8735A, SLATE = 0x35506B, TEAL = 0x2F9C95;
@@ -101,19 +101,19 @@ void Game::touchFrame() {
     if (stickSlot >= 0 && (pointer || !input.touch[stickSlot].down)) stickSlot = -1;
     for (int i = 0; i < 10; i++) {
         Touch& t = input.touch[i];
-        if (t.id < 0) { touchRole[i] = NONE; continue; }
+        if (t.id < 0) { touchRole[i] = ROLE_NONE; continue; }
         if (t.began) {  // a finger's job is decided where it first lands
             float cx = t.x / s, cy = t.y / s; int hit = -1;
             for (size_t b = 0; b < touchBtns.size() && hit < 0; b++) if (inside(touchBtns[b], cx, cy)) hit = int(b);
             touchIndex[i] = hit;
-            if (hit >= 0) touchRole[i] = BUTTON;
-            else if (pointer) touchRole[i] = POINTER;
+            if (hit >= 0) touchRole[i] = ROLE_BUTTON;
+            else if (pointer) touchRole[i] = ROLE_POINTER;
             else if (cx < ui.W * .5f) {
-                if (stickSlot < 0) { stickSlot = i; stickX = cx; stickY = cy; touchRole[i] = STICK; } else touchRole[i] = NONE;
-            } else touchRole[i] = LOOK;
+                if (stickSlot < 0) { stickSlot = i; stickX = cx; stickY = cy; touchRole[i] = ROLE_STICK; } else touchRole[i] = ROLE_NONE;
+            } else touchRole[i] = ROLE_LOOK;
         }
-        if (touchRole[i] == BUTTON && t.down && touchIndex[i] >= 0) touchHeld[size_t(touchIndex[i])] = true;
-        if (touchRole[i] == LOOK && t.down) { input.dx += t.dx * LOOK_GAIN; input.dy += t.dy * LOOK_GAIN; }
+        if (touchRole[i] == ROLE_BUTTON && t.down && touchIndex[i] >= 0) touchHeld[size_t(touchIndex[i])] = true;
+        if (touchRole[i] == ROLE_LOOK && t.down) { input.dx += t.dx * LOOK_GAIN; input.dy += t.dy * LOOK_GAIN; }
     }
     // the stick: its distance from where it was put down says which way to walk or drive
     bool walk = !pointer && stickSlot >= 0;
@@ -123,7 +123,7 @@ void Game::touchFrame() {
     // buttons press their key or click while a finger is on them
     for (size_t b = 0; b < touchBtns.size(); b++) {
         bool tapped = false;
-        for (int i = 0; i < 10; i++) if (touchRole[i] == BUTTON && touchIndex[i] == int(b) && input.touch[i].began) tapped = true;
+        for (int i = 0; i < 10; i++) if (touchRole[i] == ROLE_BUTTON && touchIndex[i] == int(b) && input.touch[i].began) tapped = true;
         bool on = touchHeld[b] || tapped;
         if (touchBtns[b].key >= 0) setKey(touchBtns[b].key, on);
         if (touchBtns[b].mouse >= 0) setMouse(touchBtns[b].mouse, on);
@@ -132,7 +132,7 @@ void Game::touchFrame() {
     if (pointer) {
         int first = -1; bool down = false;
         for (int i = 0; i < 10; i++) {
-            if (touchRole[i] != POINTER) continue;
+            if (touchRole[i] != ROLE_POINTER) continue;
             Touch& t = input.touch[i];
             if (first < 0) first = i;
             if (t.down || t.began) down = true;

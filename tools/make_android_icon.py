@@ -54,6 +54,7 @@ def main():
     if best is None:
         sys.exit("no usable icon frame in " + sys.argv[1])
     w, h, kind, body = best
+    import os; os.makedirs(os.path.dirname(os.path.abspath(sys.argv[2])), exist_ok=True)
     open(sys.argv[2], "wb").write(body if kind == "png" else png(w, h, body))
     print("wrote", sys.argv[2], w, "x", h)
 
