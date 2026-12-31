@@ -12,8 +12,10 @@ endif()
 # The simulation has no platform code, so it builds the same everywhere.
 add_library(sim STATIC src/catalog.cpp src/nav.cpp src/world.cpp)
 target_compile_options(sim PRIVATE -Wall -Wextra)
-add_executable(sim_test tests/sim_test.cpp)
-target_link_libraries(sim_test PRIVATE sim)
+if(NOT ANDROID)
+  add_executable(sim_test tests/sim_test.cpp)
+  target_link_libraries(sim_test PRIVATE sim)
+endif()
 
 # Everything the game shares between Windows and Android.
 set(GAME_SOURCES src/main.cpp src/devtools.cpp src/game.cpp src/scene.cpp src/screens.cpp src/touch.cpp src/net.cpp

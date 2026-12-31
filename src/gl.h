@@ -1,7 +1,6 @@
 // The OpenGL functions this game uses. Windows loads them by hand from OpenGL 3.3; Android links OpenGL ES 3.0 directly.
 #pragma once
 #if defined(__ANDROID__)
-#include <GLES2/gl2ext.h>
 #include <GLES3/gl3.h>
 #define SM_GLES 1  // the ES path: no timer queries, texture buffers, multisampled textures or border colours
 #define GL_FUNCS(X)
