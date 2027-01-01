@@ -40,25 +40,15 @@ jobs:
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target lan_test -j 4
-      - name: A host and a guest find each other, join, and share state
-        run: |
-          set +e
-          build/lan_test host > host.log 2>&1 &
-          host=$!
-          timeout 120 build/lan_test > guest.log 2>&1
-          guest=$?
-          wait "$host"
-          hostcode=$?
-          cat host.log guest.log
-          [ "$guest" -eq 0 ] && [ "$hostcode" -eq 0 ]
+      - name: Ten processes in one room: discovery, join, a killed guest's slot, an eleventh refused, one shared state
+        timeout-minutes: 20
+        run: bash tools/lan_room_test.sh "$PWD/build/lan_test" lan-room
       - name: Keep the LAN logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: lan-logs
-          path: |
-            host.log
-            guest.log
+          path: lan-room
           if-no-files-found: warn
 
   windows:

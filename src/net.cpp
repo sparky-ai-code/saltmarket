@@ -106,7 +106,7 @@ void tune(Sock s) { nonBlocking(s); int one = 1; setsockopt(s, IPPROTO_TCP, TCP_
 }  // namespace
 
 struct Net::Peer {
-    Sock s = NO_SOCK; int player = -1; bool dead = false, connecting = false; double heard = now(); std::vector<uint8_t> in, out; std::vector<Event> owed;
+    Sock s = NO_SOCK; int player = -1; bool dead = false, connecting = false; uint64_t sent = 0; double heard = now(); std::vector<uint8_t> in, out; std::vector<Event> owed;
     ~Peer() { if (s != NO_SOCK) closeSock(s); }
     void queue(Msg t, const Archive& a) { uint32_t n = uint32_t(a.buf.size() + 1); auto p = reinterpret_cast<uint8_t*>(&n); out.insert(out.end(), p, p + 4); out.push_back(t); out.insert(out.end(), a.buf.begin(), a.buf.end()); }
     void pump() {
@@ -120,7 +120,7 @@ struct Net::Peer {
         char b[65536];
         while (!dead) { int n = int(recv(s, b, sizeof b, 0)); if (n > 0) { heard = now(); in.insert(in.end(), b, b + n); if (in.size() > MAX_FROM_HOST * 2) dead = true; } else { if (n == 0 || !wouldBlock()) dead = true; break; } }
         size_t sent = 0; while (sent < out.size()) { int n = int(::send(s, reinterpret_cast<const char*>(out.data() + sent), std::min<size_t>(out.size() - sent, 1 << 20), SEND_FLAGS)); if (n > 0) sent += size_t(n); else { if (!wouldBlock()) dead = true; break; } }
-        out.erase(out.begin(), out.begin() + long(sent));
+        out.erase(out.begin(), out.begin() + long(sent)); this->sent += sent;
         if (now() - heard > SILENCE) dead = true;  // a PC that slept or lost Wi-Fi never says goodbye
     }
     bool next(Msg& t, Archive& a, uint32_t limit) {
@@ -150,6 +150,7 @@ void Net::stop() {
     m = Mode::Off; mine = 0;
 }
 int Net::guests() const { int n = 0; for (auto& p : peers) n += p->player >= 0; return n; }
+uint64_t Net::bytesSent() const { uint64_t n = 0; for (auto& p : peers) n += p->sent; return n; }
 
 static Sock udp(uint16_t port) {
     Sock s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP); sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(port); if (s == NO_SOCK) return s;
@@ -165,7 +166,7 @@ bool Net::host(std::string& err) {
     stop(); Sock s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(NET_PORT); a.sin_addr.s_addr = INADDR_ANY;
     if (s == NO_SOCK) { err = "Port 27431 is already in use"; return false; }
     int again = 1; setsockopt(s, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<char*>(&again), sizeof again);
-    if (bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) || listen(s, 4)) { closeSock(s); err = "Port 27431 is already in use"; return false; }
+    if (bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) || listen(s, 16)) { closeSock(s); err = "Port 27431 is already in use"; return false; }
     tune(s); listener = intptr_t(s); answers = intptr_t(udp(NET_PORT)); if (answers == intptr_t(NO_SOCK)) { stop(); err = "Port 27431 is already in use"; return false; }
     id = uint64_t(now() * 1e9) ^ processTag() << 40; wallT = -10; m = Mode::Host; return true;
 }
@@ -190,7 +191,7 @@ bool Net::join(const Room& room, const std::string& name, uint8_t look, std::str
 void Net::hostPoll(World& w) {
     if (m != Mode::Host) return;
     answer(w);
-    for (Sock s; (s = accept(Sock(listener), nullptr, nullptr)) != NO_SOCK;) { tune(s); auto p = std::make_unique<Peer>(); p->s = s; if (peers.size() < 8) peers.push_back(std::move(p)); }
+    for (Sock s; (s = accept(Sock(listener), nullptr, nullptr)) != NO_SOCK;) { tune(s); auto p = std::make_unique<Peer>(); p->s = s; if (peers.size() < size_t(MAX_PLAYERS) + 4) peers.push_back(std::move(p)); }
     for (auto& p : peers) {
         p->pump(); Msg t; Archive a;
         while (p->next(t, a, MAX_FROM_GUEST)) {

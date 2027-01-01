@@ -35,6 +35,7 @@ class Net {
     Mode mode() const { return m; }
     int me() const { return mine; }
     int guests() const;
+    uint64_t bytesSent() const;  // bytes written to all guests so far, for tests and the log
     const std::string& ending() const { return why; }         // for the player, after guestPoll returns false
     bool blocked();                                           // Windows Firewall is keeping friends out of this copy of the game
     static bool unblock();                                    // asks Windows, which asks the player
