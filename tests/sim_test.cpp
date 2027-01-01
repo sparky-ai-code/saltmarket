@@ -188,8 +188,10 @@ static void testTruck() {
     bool used[24] = {}; int distinct = 0;
     for (auto& b : c.boxes) if (b.at == BoxAt::Truck && !used[b.slot]) { used[b.slot] = true; distinct++; }
     CHECK(distinct == 24, "every bed place is different (%d)", distinct);
-    c.apply(0, cmd(C::TrashBox)); c.apply(0, cmd(C::TakeBox, c.boxes.front().id));
-    CHECK(c.truckLoad() == 23 && c.players[0].box != 0, "a box comes out of the bed (%d left)", c.truckLoad());
+    int inHand = c.players[0].box; c.apply(0, cmd(C::TrashBox));
+    CHECK(c.players[0].box == 0, "the box in hand goes to the bin (in hand %d, in the bed %d)", inHand, c.truckLoad());
+    c.apply(0, cmd(C::TakeBox, c.boxes.front().id));
+    CHECK(c.truckLoad() == 23 && c.players[0].box != 0, "a box comes out of the bed (%d left, in hand %d)", c.truckLoad(), c.players[0].box);
     // the normal Hermit still carries twelve
     World n; n.truck.pos = {30, 0, -8}; n.players[0].active = true; n.players[0].pos = {30, 0, -9.5f};
     for (int k = 0; k < 13; k++) { Box b; b.id = n.nextId++; b.pos = {30, 0, -9}; n.boxes.push_back(b); n.apply(0, cmd(C::TakeBox, b.id)); n.apply(0, cmd(C::LoadTruck)); if (n.players[0].box) n.apply(0, cmd(C::TrashBox)); }
