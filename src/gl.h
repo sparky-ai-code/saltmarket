@@ -22,7 +22,8 @@
     X(ENABLE, Enable) X(DISABLE, Disable) X(BLENDFUNC, BlendFunc) X(DEPTHFUNC, DepthFunc) X(DEPTHMASK, DepthMask) X(CULLFACE, CullFace) X(COLORMASK, ColorMask) \
     X(POLYGONOFFSET, PolygonOffset) X(VIEWPORT, Viewport) X(CLEAR, Clear) X(CLEARCOLOR, ClearColor) X(DRAWARRAYS, DrawArrays) X(DRAWELEMENTSINSTANCED, DrawElementsInstanced) \
     X(GETSTRING, GetString) X(GETINTEGERV, GetIntegerv) X(GETFLOATV, GetFloatv) X(GETERROR, GetError) X(GENQUERIES, GenQueries) X(BEGINQUERY, BeginQuery) X(ENDQUERY, EndQuery) \
-    X(GETQUERYOBJECTUI64V, GetQueryObjectui64v) X(QUERYCOUNTER, QueryCounter)
+    X(GETQUERYOBJECTUI64V, GetQueryObjectui64v) X(QUERYCOUNTER, QueryCounter) \
+    X(VERTEXATTRIBDIVISOR, VertexAttribDivisor) X(BINDBUFFERBASE, BindBufferBase) X(GETUNIFORMBLOCKINDEX, GetUniformBlockIndex) X(UNIFORMBLOCKBINDING, UniformBlockBinding) X(TEXSUBIMAGE2D, TexSubImage2D)
 #define X(u, n) extern PFNGL##u##PROC gl##n;
 GL_FUNCS(X)
 #undef X

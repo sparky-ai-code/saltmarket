@@ -55,7 +55,9 @@ void notice(const std::string& message);  // a plain message to the player that 
 float residentMb();             // memory this process holds, in MB; 0 where unknown
 float totalRamMb();             // the phone or PC memory, in MB; 0 where unknown
 bool takeLowMemory();           // the system is short of memory: save now
-void frameDivisor(int n);       // 1 for 60 frames a second, 2 for a steady 30 on phones
+float refreshRate();            // the phone screen's refreshes a second, asked again now and then; 0 on a PC
+double cpuTime();               // seconds of processor time this thread has used; only differences mean anything
+void trace(const std::string& line);  // a line for whoever watches the log live: logcat on a phone, and nowhere else
 float uiDensity();              // pixels per dp on a phone, so one interface unit is one dp; 0 on desktop
 void showKeyboard(bool on);     // the phone's text keyboard, for typing a name
 void wifiLock(bool on);         // keeps Wi-Fi passing the broadcasts that friends' shops are found by

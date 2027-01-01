@@ -6,6 +6,8 @@ plugins {
 }
 
 def keystore = System.getenv('SALTMARKET_KEYSTORE')
+// -PsaltmarketPerf=true builds a separate test app (com.saltmarket.game.perf, labelled Saltmarket Test) for phone measurements.
+def perfTest = project.hasProperty('saltmarketPerf') && project.property('saltmarketPerf').toString() == 'true'
 
 android {
     namespace 'com.saltmarket.game'
@@ -16,8 +18,8 @@ android {
         applicationId 'com.saltmarket.game'
         minSdk 21
         targetSdk 36
-        versionCode 4
-        versionName '1.3'
+        versionCode 5
+        versionName '1.4'
         ndk {
             // CI builds an x86 copy for the 32-bit emulator; the default covers phones from 2014 on (32 and 64-bit ARM)
             abiFilters.clear()
@@ -40,6 +42,10 @@ android {
         release {
             minifyEnabled false
             signingConfig keystore ? signingConfigs.release : signingConfigs.debug
+            if (perfTest) {
+                applicationIdSuffix '.perf'
+                resValue 'string', 'app_name', 'Saltmarket Test'
+            }
         }
     }
 

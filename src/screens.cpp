@@ -8,7 +8,7 @@ constexpr int THUMB_FURN = 40, THUMB_ROLE = 54, THUMB_CREW = 60;
 static vec4 rgba(uint32_t c, float a) { return {float(c >> 16 & 255) / 255, float(c >> 8 & 255) / 255, float(c & 255) / 255, a}; }
 void Ui::begin(Renderer& rr, Input& i, int w, int h) {
     r = &rr; in = &i; s = touch ? density : std::min(float(h) / 900, float(w) / 1280); W = w / s; H = h / s; noClip(); hot.clear();
-    contentH = maxY; maxY = 0; prevPans = pans; pans.clear();
+    contentH = maxY; maxY = 0; prevPans = pans; pans.clear(); sliding = false;
 }
 void Ui::rect(float x, float y, float w, float h, uint32_t c, float a, float rad, float border, float blur) { maxY = std::max(maxY, zY(y + h)); r->uiRect(zX(x) * s, (zY(y) - oy) * s, w * zk * s, h * zk * s, rgba(c, a), rad * zk * s, border * zk * s, blur * zk * s); }
 void Ui::card(float x, float y, float w, float h, uint32_t c, float rad) { rect(x, y + 5, w, h, 0x0B1722, .30f, rad, 0, 14); rect(x, y, w, h, c, 1, rad); }
@@ -30,7 +30,7 @@ bool Ui::button(const std::string& t, float x, float y, float w, float h, uint32
 }
 bool Ui::slider(const std::string& id, float x, float y, float w, float& v, float lo, float hi) {
     bool o = touch ? over(x - 18, y - 26, w + 36, 52) : over(x - 10, y - 12, w + 20, 32); if (o && in->mpressed[0]) focus = id; if (o) hot = id; float t = (v - lo) / (hi - lo); rect(x, y, w, 8, 0xD8CCB2, 1, 4); rect(x, y, w * t, 8, TEAL, 1, 4); rect(x + w * t - 11, y - 7, 22, 22, INK, 1, 11); rect(x + w * t - 7, y - 3, 14, 14, PAPER, 1, 7);
-    if (focus == id && in->mdown[0]) { v = clampv(lo + (hi - lo) * (mx() - x) / w, lo, hi); return true; } if (focus == id && !in->mdown[0]) focus.clear(); return false;
+    if (focus == id && in->mdown[0]) { sliding = true; v = clampv(lo + (hi - lo) * (mx() - x) / w, lo, hi); return true; } if (focus == id && !in->mdown[0]) focus.clear(); return false;
 }
 bool Ui::field(const std::string& id, float x, float y, float w, float h, std::string& v, size_t n) {
     if (touch && h < 48) { y -= (48 - h) / 2; h = 48; }
@@ -44,7 +44,9 @@ static void logo(Ui& u, float x, float y, float s) {
     u.rect(x - 6 * s, y + 104 * s, 470 * s, 8 * s, CORAL, 1, 4 * s); u.text("Saltmarket", x + 4 * s, y + 5 * s, 96 * s, 0x0F2233, FONT_SIGN, .55f); u.text("Saltmarket", x, y, 96 * s, 0xFFF3DC, FONT_SIGN); u.text("A little grocery on the quay", x + 2 * s, y + 122 * s, 26 * s, 0xFFF3DC, FONT_UI);
 }
 void Game::titleUi() {
-    ui.active = screen == Screen::Title; for (int k = 0; k < 14; k++) ui.rect(-200, -200, 880 - k * 34.f, ui.H + 400, 0x0F2233, .085f, 0, 0, 60);
+    ui.active = screen == Screen::Title;
+    // a dark wash behind the menu. Each sheet covers most of the screen, so a phone gets a few wide ones in place of fourteen.
+    if (ui.touch) for (int k = 0; k < 3; k++) ui.rect(-300, -300, 880 - k * 130.f, ui.H + 600, 0x0F2233, .34f, 0, 0, 170); else for (int k = 0; k < 14; k++) ui.rect(-200, -200, 880 - k * 34.f, ui.H + 400, 0x0F2233, .085f, 0, 0, 60);
     logo(ui, 80, 110, 1); float y = 340; auto item = [&](const char* t, uint32_t c) { bool b = ui.button(t, 80, y, 300, 56, c, true, 24); y += 72; return b; };
     if (item("Play", CORAL)) screen = Screen::Slots; if (item("Join a friend", TEAL)) { screen = Screen::Join; status.clear(); } if (item("Settings", TEAL)) screen = Screen::Settings; if (item("Quit", 0x53677A)) quit = true;
     if (!status.empty()) ui.text(status, 80, y + 10, 20, 0xFFD9A8, FONT_BOLD); ui.active = true;
@@ -76,15 +78,36 @@ void Game::joinUi() {
     }
     if (ui.button("Back", x + 40, y + 480, 130, 46, 0x53677A)) { screen = Screen::Title; status.clear(); } if (!status.empty()) ui.text(status, x + 194, y + 492, 19, CORAL, FONT_BOLD);
 }
-void Game::settingsUi(float x, float y) {
-    ui.card(x, y, 520, 600); ui.text("Settings", x + 36, y + 26, 36, INK, FONT_SIGN); float r = y + 92; auto row = [&](const char* n) { ui.text(n, x + 36, r - 2, 19, INK, FONT_BOLD); r += 46; return r - 42; };
-    float q = row("Your name"); ui.field("name", x + 230, q - 12, 250, 38, set.name, 16); q = row("Volume"); ui.slider("v1", x + 230, q, 250, set.master, 0, 1); q = row("Music"); ui.slider("v2", x + 230, q, 250, set.music, 0, 1); q = row("Effects"); ui.slider("v3", x + 230, q, 250, set.effects, 0, 1); q = row("Mouse speed"); ui.slider("v4", x + 230, q, 250, set.sens, .2f, 3); q = row("Field of view"); ui.slider("v5", x + 230, q, 250, set.fov, 55, 100);
-    q = row("Graphics"); const char* g[] = {"Fast", "Good", "Best"}; for (int k = 0; k < 3; k++) if (ui.button(g[k], x + 230 + k * 85.f, q - 12, 78, 34, set.quality == k ? CORAL : 0xD8CCB2, true, 17)) set.quality = k;
-    q = row("Full screen"); if (ui.button(set.fullscreen ? "On" : "Off", x + 230, q - 12, 78, 34, set.fullscreen ? TEAL : 0xD8CCB2, true, 17)) { set.fullscreen = !set.fullscreen; platform::toggleFullscreen(); } q = row("Smooth frames"); if (ui.button(set.vsync ? "On" : "Off", x + 230, q - 12, 78, 34, set.vsync ? TEAL : 0xD8CCB2, true, 17)) { set.vsync = !set.vsync; platform::vsync(set.vsync); } q = row("Walking bob"); if (ui.button(set.bob ? "On" : "Off", x + 230, q - 12, 78, 34, set.bob ? TEAL : 0xD8CCB2, true, 17)) set.bob = !set.bob;
-    if (ui.button("Done", x + 350, y + 536, 134, 44, TEAL)) { set.save(); ui.focus.clear(); if (screen == Screen::Settings) screen = Screen::Title; else panel = Panel::Pause; }
+// A PC lists the settings in one column. A phone uses two where they fit, and otherwise one that scrolls with the page.
+void Game::settingsUi() {
+    const bool phone = touchControls; const int columns = phone && ui.W >= 740 ? 2 : 1, rows = phone ? columns == 2 ? 6 : 11 : 12;
+    const float label = phone ? 138 : 194, wide = phone ? 188 : 250, pad = phone ? 24 : 36, step = phone ? 50 : 46, head = phone ? 78 : 92;
+    const float w = pad + (label + wide + pad) * float(columns), h = head + step * float(rows) + (columns == 2 ? 4.f : 56.f), x = (ui.W - w) / 2, y = phone ? std::max(8.f, (ui.H - h) / 2 - 4) : 100;
+    ui.card(x, y, w, h); ui.text("Settings", x + pad, y + (phone ? 16 : 26), phone ? 30 : 36, INK, FONT_SIGN);
+    int n = 0; float cx = 0, cy = 0;  // where the current row's control goes
+    auto row = [&](const char* name, const std::string& value = "") {
+        float left = x + pad + (label + wide + pad) * float(n / rows); cy = y + head + step * float(n % rows); cx = left + label; n++;
+        ui.text(name, left, cy - (value.empty() ? 2.f : 9.f), phone ? 17 : 19, INK, FONT_BOLD); if (!value.empty()) ui.text(value, left, cy + (phone ? 10.f : 12.f), 14, MUTE, FONT_BOLD);
+    };
+    auto slide = [&](const char* name, const char* id, float& v, float lo, float hi, const std::string& value = "") { row(name, value); ui.slider(id, cx, cy + 4, wide, v, lo, hi); };
+    auto toggle = [&](const char* name, bool on) { row(name); return ui.button(on ? "On" : "Off", cx, cy - 8, 78, 34, on ? TEAL : 0xD8CCB2, true, 17); };
+    auto times = [](float v) { char t[16]; snprintf(t, sizeof t, "%.1fx", v); return std::string(t); };
+    row("Your name"); ui.field("name", cx, cy - 8, wide, 38, set.name, 16);
+    if (phone) {
+        slide("Joystick", "v6", set.stickSens, .5f, 2, times(set.stickSens));
+        slide("Look around", "v7", set.lookSens, .2f, 3, times(set.lookSens));
+    } else slide("Mouse speed", "v4", set.sens, .2f, 3);
+    slide("Render distance", "v8", set.view, VIEW_MIN, VIEW_FULL, set.view >= VIEW_FULL - .5f ? "Everything" : std::to_string(int(set.view + .5f)) + " m");
+    row("Graphics"); const char* g[] = {"Fast", "Good", "Best"}; const float part = (wide + 7) / 3; for (int k = 0; k < 3; k++) if (ui.button(g[k], cx + float(k) * part, cy - 8, part - 7, 34, set.quality == k ? CORAL : 0xD8CCB2, true, phone ? 15 : 17)) set.quality = k;
+    slide("Field of view", "v5", set.fov, 55, 100);
+    slide("Volume", "v1", set.master, 0, 1); slide("Music", "v2", set.music, 0, 1); slide("Effects", "v3", set.effects, 0, 1);
+    if (!phone) { if (toggle("Full screen", set.fullscreen)) { set.fullscreen = !set.fullscreen; platform::toggleFullscreen(); } if (toggle("Smooth frames", set.vsync)) { set.vsync = !set.vsync; platform::vsync(set.vsync); } }
+    if (toggle("Walking bob", set.bob)) set.bob = !set.bob;
+    if (toggle("Show FPS", set.showFps)) set.showFps = !set.showFps;
+    if (ui.button("Done", x + w - pad - 134, columns == 2 ? y + 16 : y + h - 58, 134, 44, TEAL)) { set.save(); ui.focus.clear(); if (screen == Screen::Settings) screen = Screen::Title; else panel = Panel::Pause; }
 }
 void Game::pauseUi() {
-    ui.rect(0, 0, ui.W, ui.H, 0x0F2233, .45f); if (panel == Panel::Settings) { settingsUi(ui.W / 2 - 260, 150); return; }
+    ui.rect(0, 0, ui.W, ui.H, 0x0F2233, .45f); if (panel == Panel::Settings) { settingsUi(); return; }
     float x = ui.W / 2 - 190, y = 190; bool guest = net.mode() == Net::Mode::Guest, hosting = net.mode() == Net::Mode::Host, shut = hosting && net.blocked(); if (shut) y -= 70; ui.card(x, y, 380, hosting ? shut ? 640 : 530 : 460); ui.center(world.shopName, ui.W / 2, y + 30, 32, INK, FONT_SIGN); y += 96; auto item = [&](const char* t, uint32_t c) { bool b = ui.button(t, x + 40, y, 300, 52, c, true, 21); y += 66; return b; };
     if (item("Back to work", CORAL)) closePanel(); if (item("Settings", TEAL)) panel = Panel::Settings;
     if (!guest) { if (!hosting) { if (item("Invite friends", TEAL)) { std::string err; if (!net.host(err)) toast(err, true); else toast("Your shop is open to friends on this network"); } } else { 

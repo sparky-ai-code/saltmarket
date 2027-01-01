@@ -5,23 +5,26 @@
 // ---------------------------------------------------------------- settings
 
 void Settings::load() {
-    std::string s = platform::readFile(platform::savePath("settings.txt")); size_t at = 0;
+    std::string s = platform::readFile(platform::savePath("settings.txt")); size_t at = 0; bool ownLook = false;
     while (at < s.size()) {
         size_t e = s.find('\n', at); if (e == std::string::npos) e = s.size(); std::string l = s.substr(at, e - at); at = e + 1; if (!l.empty() && l.back() == '\r') l.pop_back(); size_t q = l.find('='); if (q == std::string::npos) continue;
         std::string k = l.substr(0, q), v = l.substr(q + 1); float f = strtof(v.c_str(), nullptr); if (!std::isfinite(f)) f = 0;
         if (k == "name" && !v.empty()) name = v.substr(0, 16); else if (k == "master") master = clampv(f, 0.f, 1.f); else if (k == "music") music = clampv(f, 0.f, 1.f); else if (k == "effects") effects = clampv(f, 0.f, 1.f);
         else if (k == "sens") sens = clampv(f, .2f, 3.f); else if (k == "fov") fov = clampv(f, 55.f, 100.f); else if (k == "quality") quality = clampv(int(f), 0, 2); else if (k == "fullscreen") fullscreen = f > 0; else if (k == "vsync") vsync = f > 0; else if (k == "bob") bob = f > 0; else if (k == "look") look = uint8_t(f);
+        else if (k == "sticksens") stickSens = clampv(f, .5f, 2.f); else if (k == "looksens") { lookSens = clampv(f, .2f, 3.f); ownLook = true; } else if (k == "view") view = clampv(f, VIEW_MIN, VIEW_FULL); else if (k == "showfps") showFps = f > 0;
     }
+    if (!ownLook) lookSens = sens;  // settings from 1.3 and before had one speed for both
 }
 void Settings::save() const {
-    if (FILE* f = fopen(platform::savePath("settings.txt").c_str(), "wb")) { fprintf(f, "name=%s\nmaster=%.2f\nmusic=%.2f\neffects=%.2f\nsens=%.2f\nfov=%.0f\nquality=%d\nfullscreen=%d\nvsync=%d\nbob=%d\nlook=%d\n", name.c_str(), master, music, effects, sens, fov, quality, fullscreen, vsync, bob, look); fclose(f); }
+    if (FILE* f = fopen(platform::savePath("settings.txt").c_str(), "wb")) { fprintf(f, "name=%s\nmaster=%.2f\nmusic=%.2f\neffects=%.2f\nsens=%.2f\nfov=%.0f\nquality=%d\nfullscreen=%d\nvsync=%d\nbob=%d\nlook=%d\nsticksens=%.2f\nlooksens=%.2f\nview=%.0f\nshowfps=%d\n", name.c_str(), master, music, effects, sens, fov, quality, fullscreen, vsync, bob, look, stickSens, lookSens, view, showFps); fclose(f); }
 }
 
 // ---------------------------------------------------------------- set-up
 
 void Game::init(bool snd) {
     sound = snd; touchControls = platform::touchScreen(); ui.touch = touchControls; ui.density = platform::uiDensity() > 0 ? platform::uiDensity() : 2.625f;
-    if (!render.init()) platform::fatal("OpenGL could not be set up");
+    // a phone renderer that failed here leaves the game for main to build again with the full one
+    if (!render.init()) { if (!render.phoneFailed) platform::fatal("OpenGL could not be set up"); return; }
     town.init(render); people.init(render); Town::circles(posts);
     const char* sh[] = {"p_box", "p_bag", "p_can", "p_bottle", "p_carton", "p_jar", "p_tub", "p_eggs", "p_round", "p_leafy", "p_roll"}; for (int i = 0; i < 11; i++) shapeMesh[i] = render.mesh(sh[i]);
     const char* fu[] = {"shelf", "fridge", "produce", "freezer", "rack", "till", "selfco", "desk", "palm", "bin", "tank", "lantern"}; for (int i = 0; i < F_COUNT; i++) furnMesh[i] = render.mesh(fu[i]);
@@ -151,7 +154,7 @@ static float raySlot(const Furn& f, vec3 o, vec3 d, vec3 at, vec3 size, float pa
 void Game::aim() {
     target = {}; vec3 o = eye(), d = lookDir(yaw, pitch); const float REACH = 3.0f; bool holding = me().box != 0; float block = REACH;
     auto offer = [&](Target::Kind k, int id, int s, float t) { if (t >= 0 && t < REACH && t < target.dist) target = {k, id, s, t}; };
-    for (auto& w : world.solids()) { float t = rayBox(o, d, w); bool furn = false; for (auto& f : world.furn) { AABB a = f.solid(); furn |= a.lo.x == w.lo.x && a.lo.z == w.lo.z && a.hi.x == w.hi.x; } if (!furn && t >= 0) block = std::min(block, t); }
+    for (auto& w : world.walls()) { float t = rayBox(o, d, w); if (t >= 0) block = std::min(block, t); }
     for (auto& f : world.furn) {
         AABB a = f.solid(); a.lo.y = 0; float t = rayBox(o, d, a); if (t < 0 || t > REACH) continue;
         bool walled = f.kind == F_SHELF || f.kind == F_FRIDGE;  // solid back and ends, so only the front gives access
@@ -252,7 +255,7 @@ void Game::update(float dt) {
     finder.stop(); simulate(dt); if (screen != Screen::Play) return;
     if (net.mode() == Net::Mode::Guest) { if (net.me() < 1) return; if (!arrived) { arrived = true; feet = {4 + net.me() * 1.2f, 0, -4.2f}; } }  // side by side, not inside each other
     bool till = me().till != 0, dr = driving(), rd = riding(), looking = panel == Panel::None && !till;
-    if (looking && input.focus) { float k = .0021f * set.sens; if (dr && !cabView) { camYaw -= input.dx * k; camPitch = clampv(camPitch - input.dy * k, -.9f, .1f); } else { yaw = wrapAngle(yaw - input.dx * k); pitch = clampv(pitch - input.dy * k, -1.5f, 1.5f); } }
+    if (looking && input.focus) { float k = .0021f * (touchControls ? set.lookSens : set.sens); if (dr && !cabView) { camYaw -= input.dx * k; camPitch = clampv(camPitch - input.dy * k, -.9f, .1f); } else { yaw = wrapAngle(yaw - input.dx * k); pitch = clampv(pitch - input.dy * k, -1.5f, 1.5f); } }
     if (panel == Panel::None) {
         if (till) tillInput();
         else if (dr) drive(dt);
@@ -278,11 +281,31 @@ vec3 Game::glide(int id, vec3 p, float y, float* oy) {
     float k = 1 - std::exp(-frameDt * 16); s.p = mixf(s.p, p, k); s.yaw = wrapAngle(s.yaw + wrapAngle(y - s.yaw) * k); s.seen = frameNo; *oy = s.yaw; return s.p;
 }
 
+// The solid backs of shelves and fridges. Neighbours that stand in line are joined, so a whole aisle hides what is behind it.
+static std::vector<ShelfBack> shelfBacks(const World& w) {
+    std::vector<ShelfBack> out;
+    for (auto& f : w.furn) {
+        if (f.kind != F_SHELF && f.kind != F_FRIDGE) continue;
+        const bool fridge = f.kind == F_FRIDGE; const float z = fridge ? -.47f : -.235f; vec3 a = f.toWorld({-.75f, 0, z}), b = f.toWorld({.75f, 0, z});
+        ShelfBack n{{a.x, a.z}, {b.x, b.z}, fridge ? 2.1f : 1.92f}; if (n.a.x + n.a.y > n.b.x + n.b.y) std::swap(n.a, n.b);
+        for (bool joined = true; joined;) {
+            joined = false;
+            for (size_t k = 0; k < out.size() && !joined; k++) {
+                const ShelfBack o = out[k]; vec2 d = n.b - n.a, e = o.b - o.a; if (o.top != n.top || std::fabs(d.x * e.y - d.y * e.x) > .01f) continue;
+                if (length(o.b - n.a) < .05f) n.a = o.a; else if (length(n.b - o.a) < .05f) n.b = o.b; else continue;
+                out.erase(out.begin() + int64_t(k)); joined = true;
+            }
+        }
+        out.push_back(n);
+    }
+    return out;
+}
+
 void Game::draw(int w, int h) {
     render.begin(w, h); ui.begin(render, input, w, h); bool play = screen == Screen::Play; const World& v = play ? world : title;
-    if (v.layoutRev != builtRev || v.expansion != builtArea) { town.rebuild(render, v); builtRev = v.layoutRev; builtArea = v.expansion; }
+    if (v.layoutRev != builtRev || v.expansion != builtArea) { town.rebuild(render, v); builtRev = v.layoutRev; builtArea = v.expansion; goods.clear(); view.setShelfBacks(shelfBacks(v)); }
     if (!play) { float a = titleT * .035f; cam.pos = {8.5f + std::sin(a) * 6.5f, 2.3f + std::sin(a * 1.7f) * .3f, -10.6f + std::cos(a * 1.3f) * 1.1f}; vec3 d = vec3{6.6f, 1.95f, 1.5f} - cam.pos; cam.yaw = std::atan2(d.x, d.z); cam.pitch = std::atan2(d.y, std::hypot(d.x, d.z)); cam.fov = 1.02f; }
-    list.clear(); scene(v, play); Lighting l = town.light(v, v.minute, time); l.fade = play ? fade : 1; if (play && panel != Panel::None) l.sat = .82f; render.frame(list, cam, l, time);
+    view.begin(cam, float(w) / float(h), set.view, {v.area().w * CELL, SHOP_H, v.area().d * CELL}, render.lite); list.clear(); scene(v, play); Lighting l = town.light(v, v.minute, time); l.fade = play ? fade : 1; if (play && panel != Panel::None) l.sat = .82f; render.frame(list, cam, l, view, time);
     if (smoothed.size() > 200) std::erase_if(smoothed, [&](auto& s) { return s.second.seen + 60 < frameNo; });
     ui.clicked = false;
     // a new screen or panel starts at the top; the page can be panned only as far as its last frame reached
@@ -298,7 +321,7 @@ void Game::draw(int w, int h) {
             if (panel == Panel::Pause || panel == Panel::Settings) pauseUi(); else if (panel == Panel::Computer) computerUi(); else if (panel == Panel::Price) priceUi(); else if (panel == Panel::Summary) summaryUi();
             break;
     }
-    if (screen == Screen::Settings) settingsUi(ui.W / 2 - 260, 150);
+    if (screen == Screen::Settings) settingsUi();
     if (ui.clicked && sound) audio::play(Snd::Click, .7f);
     if (input.mpressed[0] && !ui.clicked && ui.hot.empty()) ui.focus.clear();
     ui.oy = 0;  // the buttons and stick stay where the thumbs are
@@ -307,5 +330,6 @@ void Game::draw(int w, int h) {
         bool typing = ui.focus == "name" || ui.focus == "shop";  // the phone's keyboard comes up for a name, and only then
         if (typing != keyboardUp) { keyboardUp = typing; platform::showKeyboard(typing); }
     }
+    if (set.showFps && play) { std::string t = std::to_string(int(fps + .5f)) + " fps"; float half = ui.width(t, 15, FONT_BOLD) / 2 + 9; ui.rect(ui.W / 2 - half, 4, half * 2, 24, 0x0F2233, .6f, 8); ui.center(t, ui.W / 2, 7, 15, 0xFFF6E3, FONT_BOLD); }
     render.flushUi();
 }

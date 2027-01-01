@@ -19,7 +19,7 @@ endif()
 
 # Everything the game shares between Windows and Android.
 set(GAME_SOURCES src/main.cpp src/devtools.cpp src/game.cpp src/scene.cpp src/screens.cpp src/touch.cpp src/net.cpp
-    src/render.cpp src/people.cpp src/town.cpp src/audio.cpp)
+    src/render.cpp src/lite.cpp src/view.cpp src/people.cpp src/town.cpp src/audio.cpp)
 
 if(ANDROID)
   # The NDK's glue is compiled into the library itself, so its entry point is always linked.

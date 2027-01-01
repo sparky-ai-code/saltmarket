@@ -15,7 +15,13 @@ state() { logs | grep -o 'state screen=.*' | tail -1; }
 field() { state | grep -o " $1=[^ ]*" | tail -1 | cut -d= -f2; }
 buttons() { logs | grep -o 'buttons.*' | tail -1; }
 # a failed step leaves its last state and button lines in the log, and a picture of the screen
-fail() { echo "FAIL: $*"; echo "last: $(state)"; echo "last: $(buttons)"; shot failed 2>/dev/null; exit 1; }
+# the game's own lines and any crash, so a game that stopped at start-up says why (its "STOPPED:" line and fatal messages)
+app_log() {
+    echo "game running: $(adb shell pidof com.saltmarket.game 2>/dev/null | tr -d '\r' || true)"
+    logs | grep -E '/Saltmarket|AndroidRuntime|FATAL|DEBUG|am_crash|am_proc_died|am_kill' > "$OUT/game-log.txt"
+    head -40 "$OUT/game-log.txt"; echo '...'; tail -150 "$OUT/game-log.txt"
+}
+fail() { echo "FAIL: $*"; echo "last: $(state)"; echo "last: $(buttons)"; echo "--- the game's log:"; app_log; shot failed 2>/dev/null; exit 1; }
 ok() { echo "ok: $*"; }
 # waits at most $2 seconds for the command $1 to succeed
 wait_for() { local end=$((SECONDS + $2)); while [ $SECONDS -lt $end ]; do eval "$1" && return 0; sleep 1; done; return 1; }

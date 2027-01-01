@@ -141,9 +141,9 @@ void Game::touchFrame() {
     else stickHold -= frameDt;
     // the last push holds for a quarter second after the finger lifts, so a quick flick still walks on a slow phone
     bool go = !pointer && stickHold > 0;
-    float dead = STICK_R * .35f;
+    const float reach = STICK_R / set.stickSens, dead = reach * .35f;  // a quicker stick needs a shorter push
     setKey('W', go && stickDirY < -dead); setKey('S', go && stickDirY > dead); setKey('A', go && stickDirX < -dead); setKey('D', go && stickDirX > dead);
-    setKey(K_SHIFT, walk && std::hypot(stickDirX, stickDirY) > STICK_R * .8f);  // pushed to the edge runs
+    setKey(K_SHIFT, walk && std::hypot(stickDirX, stickDirY) > reach * .8f);  // pushed to the edge runs
     // buttons press their key or click while a finger is on them
     // the left mouse button is set once per frame, from both the buttons and the pointer, so a held Tap stays held
     bool mouse0 = false;
@@ -166,7 +166,7 @@ void Game::touchFrame() {
             if (t.down && t.dy != 0) {  // a drag scrolls the list under the thumb, or else pans the page
                 float px = t.x / s, py = t.y / s + pageOy; bool inList = false;
                 for (auto& p : ui.prevPans) inList |= px >= p[0] && px < p[0] + p[2] && py >= p[1] && py < p[1] + p[3];
-                if (inList) input.wheel += -t.dy / (90 * s); else pageOy -= t.dy / s;
+                if (inList) input.wheel += -t.dy / (90 * s); else if (!ui.sliding) pageOy -= t.dy / s;  // a finger on a slider only moves the slider
             }
         }
         if (first >= 0) { input.mx = input.touch[first].x; input.my = input.touch[first].y; }
@@ -253,7 +253,7 @@ std::string Game::buttonsLine() {
 
 // Debug only, for the emulator test: puts the player where a first-day step starts, so the test need not walk there.
 // "lift" stands about a metre from the first delivery box, on a spot the stick can walk from; "stock" holds that box in
-// front of a shelf; "sign" stands by the window.
+// front of a shelf; "sign" stands by the window; "busy" is a full, open shop, "street" looks into it from the pavement, "night" is busy at 22:00.
 void Game::placeForTest(const std::string& spot) {
     Furn* shelf = nullptr; for (auto& f : world.furn) if (!shelf && f.kind == F_SHELF) shelf = &f;
     Box* box = nullptr; for (auto& b : world.boxes) if (!box && b.at == BoxAt::Ground) box = &b;
@@ -273,5 +273,10 @@ void Game::placeForTest(const std::string& spot) {
     } else if (spot == "sign") {
         feet = {SIGN_POS.x, 0, 1.2f};
         lookAtPoint(SIGN_POS);
+    } else if (spot == "busy" || spot == "street" || spot == "night") {  // the bench's shop: full shelves, staff hired, open at half past ten
+        demo(world); me().active = true; world.players[0].active = true;
+        if (spot == "night") world.minute = 22 * 60;
+        feet = spot == "street" ? vec3{12, 0, -10.5f} : vec3{4, 0, 1.6f};
+        lookAtPoint(spot == "street" ? vec3{6, 2.1f, 0} : vec3{9, .9f, 8});
     }
 }
