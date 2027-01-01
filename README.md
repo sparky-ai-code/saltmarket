@@ -18,12 +18,13 @@ The phone starts on the lightest graphics. Settings, then Graphics, changes it. 
 
 ### Touch controls
 
-- Left half: a stick that appears where you touch. Push it to walk, or to drive the Hermit.
+- Left half: a joystick. Push it to walk, or to drive the Hermit; push it to the edge to run. Its faint home ring sits bottom left.
 - Right half: drag to look.
-- Buttons in the bottom right show only what you can do right now, with their names, for example **Use**, **Tap** (lift, put on a shelf, hold to stock), **Alt tap** (take back), **Set down**, **Toss**, **Open**, **Move**, **Turn**, **Clear**, **Office**. Bottom left: **Pause** and **Run** (hold).
-- In the truck the buttons are **Brake**, **Lamps**, **Horn**, **View** and **Use** (get out).
-- Menus, the office computer and the till take taps and drags, as a mouse would. Dragging scrolls.
-- Typing a name opens the phone's keyboard. Android's Back button works like Esc.
+- Two round buttons bottom right. A is the main action and B the other one, and their words change with what you look at: **Lift**, **Stock** (hold), **Set down**, **Open**, **Set price**, **Sweep** (hold), **Serve**, **Computer**, **Move**, **Take back**, **Turn**, **Place**, **Step away** and more. A fades out when it has nothing to do.
+- The money card (top left) is a tap for the office; the clock card (top right) is a tap to pause. Android's Back button also pauses, and works like Esc.
+- Driving: the joystick steers and drives, **Brake** is A and **Get out** is B. The lamps come on by themselves in the dark.
+- Menus, the office computer and the till take taps and drags, as a mouse would. Dragging scrolls. The price screen has **Clear label** for an empty shelf.
+- Not on a phone: horn, camera view and tossing a box. Typing a name opens the phone's keyboard.
 
 Several fingers work at once, so you can walk and look at the same time.
 

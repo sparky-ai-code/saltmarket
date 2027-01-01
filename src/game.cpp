@@ -117,7 +117,7 @@ void Game::drive(float dt) {
     if (length(push) > .002f) { float hit = std::fabs(t.speed); np += push; t.speed *= std::exp(-dt * 9); if (hit > 3 && sound && holdT <= 0) { audio::play(Snd::Drop, std::min(1.f, hit * .1f)); holdT = .5f; } } holdT -= dt;
     // people on the road make you brake
     for (auto& c : world.customers) { vec3 d = c.pos - np; float ah = dot(d, f), si = std::fabs(d.x * f.z - d.z * f.x); if (si < 1.1f && ah * (t.speed >= 0 ? 1 : -1) > 0 && std::fabs(ah) < 2.6f) { t.speed = 0; np = t.pos; } }
-    t.pos = {np.x, 0, np.z}; t.yaw = ny; if (input.pressed['L']) t.lamps = !t.lamps; if (input.pressed['H']) send(C::Horn); if (input.pressed['V']) cabView = !cabView;
+    t.pos = {np.x, 0, np.z}; t.yaw = ny; if (touchControls) t.lamps = world.minute < 6 * 60 || world.minute > 18.5f * 60; else if (input.pressed['L']) t.lamps = !t.lamps;  // a phone's lamps come on by themselves in the dark if (input.pressed['H']) send(C::Horn); if (input.pressed['V']) cabView = !cabView;
     feet = t.pos + vec3{f.z, 0, -f.x} * 1.35f;
     Cmd c; c.type = C::DriveTruck; c.x = t.pos.x; c.z = t.pos.z; c.y = t.speed; c.yaw = t.yaw; c.pitch = t.steer; c.a = t.lamps; send(c);
     if (input.pressed['E'] && std::fabs(t.speed) < 2) { send(C::LeaveTruck); collide(feet, .25f); yaw = t.yaw; pitch = 0; }

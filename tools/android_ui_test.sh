@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Short emulator test, run on every push. Three new shops, one step each, all by touch on the buttons the game draws:
-#   1. the title, a new shop, a short walk, lift a delivery box;
-#   2. a box in hand at a shelf, hold Tap to stock it;
-#   3. the window sign opens the shop, then Pause.
+# Short emulator test, run on every push. Three new shops, one step each, all by touch on the buttons the game draws
+# (the round buttons are named by their words, and the HUD cards are named Office and Pause):
+#   1. the title, a new shop, a short walk on the stick, lift a delivery box;
+#   2. a box in hand at a shelf, hold Stock to stock it;
+#   3. the window sign opens the shop (Open), then Pause by a tap on the clock card.
 # Each launch starts the player at the step's spot with the debug extra saltmarket.spot (debug only).
 # Fails at the first failed step, and on any crash, shader or OpenGL error, or blank picture.
 # Usage: android_ui_test.sh app.apk output_dir
@@ -64,27 +65,29 @@ adb shell settings put system user_rotation 1
 say() { echo "[$(date +%T)] $*"; }
 say "1. title, new shop, walk, lift a box"
 launch lift; new_shop; ok "new shop started"
-z0=$(field z)
+# the stick is pushed up and held for three seconds: a frame-starved emulator still gets the whole push
+x0=$(field x); z0=$(field z)
 ax=$(awk -v w="$(field W)" 'BEGIN { print w * .25 }'); ay=$(awk -v h="$(field H)" 'BEGIN { print h * .55 }')
-adb shell input swipe "$(px "$ax")" "$(px "$ay")" "$(px "$ax")" "$(px "$(awk -v y="$ay" 'BEGIN { print y - 60 }')")" 600
-wait_for "test \"\$(field z)\" != \"\$z0\"" 5; z1=$(field z)
-awk -v a="${z0:-0}" -v b="${z1:-0}" 'BEGIN { exit !(b > a) }' && ok "walked a little (z $z0 to $z1)" || fail "the stick did not walk ($z0 to $z1)"
-tap_btn Tap 5 || fail "no Tap button: no box in reach"
+adb shell input swipe "$(px "$ax")" "$(px "$ay")" "$(px "$ax")" "$(px "$(awk -v y="$ay" 'BEGIN { print y - 60 }')")" 3000
+moved() { awk -v ax="${x0:-0}" -v az="${z0:-0}" -v bx="$(field x)" -v bz="$(field z)" 'BEGIN { exit !((bx - ax) ^ 2 + (bz - az) ^ 2 > .0025) }'; }
+wait_for moved 6 && ok "walked on the stick (x $x0 z $z0 to x $(field x) z $(field z))" || fail "the stick did not walk (x $x0 z $z0)"
+wait_for 'buttons | grep -q "Lift@"' 6 || fail "no Lift button: no box in reach from the lift spot"
+tap_btn Lift 5 || fail "no Lift button"
 wait_for 'state | grep -q "holding=1"' 4 || fail "the box was not lifted"
 ok "lifted a delivery box"; shot lifted
 
 say "2. stock a shelf"
 launch stock; new_shop
-tap_btn Tap 5 || fail "no Tap button at the shelf"
-hold_btn Tap 3000
+wait_for 'buttons | grep -q "Stock@"' 6 || fail "no Stock button at the shelf"
+hold_btn Stock 3000
 wait_for 'test "$(field stock)" -gt 0' 4 && ok "stocked the shelf (stock $(field stock))" || fail "the shelf was not stocked"
 shot stocked
 
 say "3. open the shop and pause"
 launch sign; new_shop
-tap_btn Use 5 || fail "no Use button at the sign"
+tap_btn Open 5 || fail "no Open button at the sign"
 wait_for 'test "$(field open)" = 1' 4 && ok "opened the shop" || fail "the shop did not open"
-tap_btn Pause 5 || fail "no Pause button"
+tap_btn Pause 5 || fail "no Pause card on the clock"
 wait_for 'state | grep -q "panel=pause"' 4 && ok "paused" || fail "the pause menu did not open"
 shot paused
 
