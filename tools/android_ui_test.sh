@@ -14,7 +14,8 @@ logs() { adb logcat -d -v brief 2>/dev/null; }
 state() { logs | grep -o 'state screen=.*' | tail -1; }
 field() { state | grep -o " $1=[^ ]*" | tail -1 | cut -d= -f2; }
 buttons() { logs | grep -o 'buttons.*' | tail -1; }
-fail() { echo "FAIL: $*"; exit 1; }
+# a failed step leaves its last state and button lines in the log, and a picture of the screen
+fail() { echo "FAIL: $*"; echo "last: $(state)"; echo "last: $(buttons)"; shot failed 2>/dev/null; exit 1; }
 ok() { echo "ok: $*"; }
 # waits at most $2 seconds for the command $1 to succeed
 wait_for() { local end=$((SECONDS + $2)); while [ $SECONDS -lt $end ]; do eval "$1" && return 0; sleep 1; done; return 1; }
@@ -52,6 +53,7 @@ new_shop() {
     wait_for 'state | grep -q "screen=slots"' 8 || fail "the slot screen did not show"
     tap_c "$(awk -v w="$(field W)" 'BEGIN { print w / 2 + 218 }')" 320   # Open a shop
     wait_for 'state | grep -q "screen=play"' 10 || fail "the shop did not start"
+    sleep 2; shot opened
 }
 launch() {  # a clean start with one debug spot ("" for none)
     adb logcat -c; adb shell am force-stop "$PKG"; adb shell pm clear "$PKG" > /dev/null
@@ -63,18 +65,20 @@ adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1
 
 say() { echo "[$(date +%T)] $*"; }
-say "1. title, new shop, walk, lift a box"
+say "1. title, new shop, lift a box, walk with it"
 launch lift; new_shop; ok "new shop started"
-# the stick is pushed up and held for three seconds: a frame-starved emulator still gets the whole push
+# the lift comes first: a walk turns the player away from the box, which the aim then loses
+wait_for 'buttons | grep -q "Lift@"' 6 || fail "no Lift button: no box in reach from the lift spot"
+hold_btn Lift 300 || fail "no Lift button"
+wait_for 'state | grep -q "holding=1"' 4 || fail "the box was not lifted"
+ok "lifted a delivery box"; shot lifted
+# with the box in hand, the stick is pushed up and held for three seconds: a frame-starved emulator still gets the whole push
 x0=$(field x); z0=$(field z)
 ax=$(awk -v w="$(field W)" 'BEGIN { print w * .25 }'); ay=$(awk -v h="$(field H)" 'BEGIN { print h * .55 }')
 adb shell input swipe "$(px "$ax")" "$(px "$ay")" "$(px "$ax")" "$(px "$(awk -v y="$ay" 'BEGIN { print y - 60 }')")" 3000
 moved() { awk -v ax="${x0:-0}" -v az="${z0:-0}" -v bx="$(field x)" -v bz="$(field z)" 'BEGIN { exit !((bx - ax) ^ 2 + (bz - az) ^ 2 > .0025) }'; }
 wait_for moved 6 && ok "walked on the stick (x $x0 z $z0 to x $(field x) z $(field z))" || fail "the stick did not walk (x $x0 z $z0)"
-wait_for 'buttons | grep -q "Lift@"' 6 || fail "no Lift button: no box in reach from the lift spot"
-tap_btn Lift 5 || fail "no Lift button"
-wait_for 'state | grep -q "holding=1"' 4 || fail "the box was not lifted"
-ok "lifted a delivery box"; shot lifted
+shot walking
 
 say "2. stock a shelf"
 launch stock; new_shop

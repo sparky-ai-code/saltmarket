@@ -86,6 +86,13 @@ jobs:
         env:
           GALLIUM_DRIVER: llvmpipe
         run: build/saltmarket.exe --selftest
+      - name: Keep the phone-size pictures of the touch layout
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: phone-shots
+          path: phone-shots
+          if-no-files-found: error
 
   android-build:
     name: Android APK
