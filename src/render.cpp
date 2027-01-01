@@ -55,7 +55,8 @@ static uint32_t compile(uint32_t type, const std::string& src, const std::string
     return s;
 }
 uint32_t gfx::build(const char* vert, const char* frag, const char* both, const char* second, const char* define, bool must) {
-    auto rd = [](const std::string& n) { if (n.empty()) return n; std::string t = platform::readFile(platform::assetPath("shaders/" + n)); if (t.empty()) platform::fatal("Missing shader: " + n); return t; };
+    // a missing file is fatal only for the full renderer; the phone one logs it and its shader fails to compile
+    auto rd = [must](const std::string& n) { if (n.empty()) return n; std::string t = platform::readFile(platform::assetPath("shaders/" + n)); if (t.empty()) { if (must) platform::fatal("Missing shader: " + n); platform::log("missing shader: " + n); } return t; };
     std::string head = std::string(HEADER) + rd("common.glsl") + define + rd(both);
     uint32_t v = compile(GL_VERTEX_SHADER, head + rd(vert), vert, must); if (!v) return 0;
     uint32_t f = compile(GL_FRAGMENT_SHADER, head + rd(second) + rd(frag), frag, must); if (!f) { glDeleteShader(v); return 0; }
@@ -164,7 +165,12 @@ bool Renderer::init() {
     glGenVertexArrays(1, &uiVao); glBindVertexArray(uiVao); glGenBuffers(1, &uiVbo); glBindBuffer(GL_ARRAY_BUFFER, uiVbo);
     fa(0, 2, sizeof(UiVertex), 0); fa(1, 2, sizeof(UiVertex), 8); for (uint32_t k = 0; k < 4; k++) fa(2 + k, 4, sizeof(UiVertex), 16 + k * 16);
     if (lite) phone->buffers(vbo, ibo); else { glGenQueries(1, &query); glGenQueries(8, stamps); }
-    return glGetError() == GL_NO_ERROR;
+    if (glGetError() == GL_NO_ERROR) return true;
+    if (!lite) return false;
+    // the phone renderer left a GL error behind: the game is built again with the full one, not quit
+    phoneFailed = true;
+    platform::log("the phone renderer left a graphics error while starting, using the full one");
+    return false;
 }
 
 void Renderer::buildShadows() {

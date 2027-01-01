@@ -23,6 +23,30 @@ void rebuild(std::unique_ptr<Game>& g, bool sound, bool lite) {
     g = std::move(fresh);
 }
 
+// The phone renderer's start-up marker. It is written before that renderer starts and removed once the title has drawn for two seconds,
+// so a marker still on disk at the next launch means that start never got that far.
+const char* APP_VERSION = "1.4";
+// bump APP_VERSION with each release, so each version tries the phone renderer again
+std::string startPath() { return platform::savePath("phone-start.txt"); }
+
+// Says whether the phone renderer runs this launch, and writes the marker for the next one.
+// Two failed starts in a row switch this version to the classic renderer for good.
+bool phoneRendererThisLaunch() {
+    char version[32] = {}, mode[16] = {}; int failed = 0;
+    FILE* f = std::fopen(startPath().c_str(), "r");
+    const bool found = f && std::fscanf(f, "%31s %15s %d", version, mode, &failed) == 3;
+    if (f) std::fclose(f);
+    const bool same = found && std::string(version) == APP_VERSION;
+    if (same && std::string(mode) == "classic") return false;
+    // a marker still there means the last start did not reach the title
+    const int count = same && std::string(mode) == "trying" ? failed + 1 : 0;
+    const bool phone = count < 2;
+    f = std::fopen(startPath().c_str(), "w");
+    if (f) { std::fprintf(f, "%s %s %d\n", APP_VERSION, phone ? "trying" : "classic", count); std::fclose(f); }
+    if (!phone) platform::log("two phone starts failed in a row, using the full renderer for this version");
+    return phone;
+}
+
 // Watches a phone's frames: keeps the resolution as high as the graphics chip can hold, and reports what it measured.
 class Pace {
   public:
@@ -76,7 +100,12 @@ int runGame(int argc, char** argv) {
         platform::fatal("Saltmarket needs a graphics driver with OpenGL 3.3.\n\nUpdating the graphics driver from the PC maker, Intel, AMD or NVIDIA usually fixes this.");
     }
     platform::vsync(true); if (!test) g->set.load();
-    const bool phone = platform::touchScreen(), lite = (phone || mode == "--lite") && mode != "--classic" && !safe;  // --lite tries the phone graphics on a PC, --classic the PC graphics on a phone
+    // --lite tries the phone graphics on a PC, --classic the PC graphics on a phone
+    const bool phone = platform::touchScreen();
+    bool lite = (phone || mode == "--lite") && mode != "--classic" && !safe;
+    // only a phone launch keeps the marker; it stays on disk until the title has drawn (see the loop)
+    bool marked = lite && phone && !test;
+    if (marked) { lite = phoneRendererThisLaunch(); marked = lite; }
     g->render.lite = lite; g->render.safe = safe; if (safe) platform::log("safe mode");
     bool sound = !test && !hidden; unsigned generation = platform::contextGeneration();
     g->init(sound);
@@ -84,13 +113,15 @@ int runGame(int argc, char** argv) {
     if (mode == "--bench") return bench(*g);
     if (mode == "--shots") { int w = argc > 4 ? atoi(argv[4]) : 0, h = argc > 5 ? atoi(argv[5]) : 0; return takeShots(*g, a1, a2, w > 0 ? w : 1600, h > 0 ? h : 900); }
     platform::vsync(g->set.vsync); if (g->set.fullscreen) platform::toggleFullscreen();
-    double last = platform::now(), slow = 0, quick = 0, cpu = platform::cpuTime(); int quality = -1; bool told = false; Pace pace;
+    double last = platform::now(), slow = 0, quick = 0, cpu = platform::cpuTime(), titleAt = last; int quality = -1; bool told = false; Pace pace;
     while (!g->quit) {
         g->input.endFrame(); if (!platform::pump(g->input)) break;
         if (platform::takeSuspend()) { g->suspend(); continue; }
         if (platform::takeResume()) g->resume();
         if (platform::takeLowMemory()) { if (g->screen == Screen::Play) g->saveNow(); g->set.save(); platform::log("low memory: saved"); }
-        if (platform::contextGeneration() != generation) { generation = platform::contextGeneration(); rebuild(g, sound, lite); quality = -1; slow = quick = 0; last = platform::now(); cpu = platform::cpuTime(); pace.reset(); }
+        // the phone renderer failed while starting or drawing: build the game again with the full one, in this same launch
+        const bool fallback = g->render.phoneFailed; if (fallback) { lite = false; platform::log("phone renderer failed, using the full one"); }
+        if (fallback || platform::contextGeneration() != generation) { generation = platform::contextGeneration(); rebuild(g, sound, lite); quality = -1; slow = quick = 0; last = platform::now(); cpu = platform::cpuTime(); pace.reset(); }
         if (quality != g->set.quality) { quality = g->set.quality; g->render.quality = safe ? SAFE_QUALITY : g->render.lite ? PHONE_QUALITY[quality] : QUALITY[quality]; pace.reset(); }
         // a screen much faster than 60 Hz that would not slow down is served every second refresh, which is steadier than now and then
         if (phone) if (float hz = platform::refreshRate(); hz >= 110) { double due = last + 2.0 / hz - .003, left = due - platform::now(); if (left > 0 && left < .02) std::this_thread::sleep_for(std::chrono::duration<double>(left)); }
@@ -105,6 +136,8 @@ int runGame(int argc, char** argv) {
         g->update(dt); int w, h; platform::size(w, h); g->draw(w, h);
         if (hidden && g->input.pressed[0x7B]) g->render.saveImage(platform::savePath("shot.ppm"));  // F12
         platform::swap();
+        // the title has drawn for two seconds, so this start got far enough: the next launch may try the phone renderer again
+        if (marked && platform::now() - titleAt > 2) { std::remove(startPath().c_str()); marked = false; platform::log("phone renderer drew the title"); }
         if (!told && platform::now() > 12) { told = true; platform::log("running, " + std::to_string(g->render.gpuMs) + " ms a frame at scale " + std::to_string(g->render.quality.scale)); }
     }
     if (g->screen == Screen::Play) g->saveNow(); g->set.save(); platform::captureMouse(false); audio::shutdown();

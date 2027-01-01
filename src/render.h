@@ -40,6 +40,8 @@ class Renderer {
     struct Quality { float scale = 1; int msaa = 4; bool ao = true; int lines = 0; } quality;  // lines: the phone renderer draws at most this many rows
     bool safe = false;  // the plainest path through the driver: no smoothing, shading extras or glow
     bool lite = false;  // the phone renderer, in lite.cpp; set before init(), which clears it again if the driver refuses
+    // set when the phone renderer fails while starting or drawing; the caller then builds the game again with the full one
+    bool phoneFailed = false;
 
     bool init();
     int mesh(const std::string& name) const;
