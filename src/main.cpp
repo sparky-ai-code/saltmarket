@@ -23,7 +23,10 @@ void rebuild(std::unique_ptr<Game>& g, bool sound) {
 int runGame(int argc, char** argv) {
     std::string mode = argc > 1 ? argv[1] : "", a1 = argc > 2 ? argv[2] : "", a2 = argc > 3 ? argv[3] : ""; bool safe = mode == "--safe" || a1 == "--safe" || a2 == "--safe"; bool test = mode == "--selftest" || mode == "--shots" || mode == "--bench", hidden = mode == "--hidden" || (safe && a1 == "--hidden");  // --hidden plays normally with no window or sound, for automated tests
     auto g = std::make_unique<Game>();
-    if (!platform::create(1600, 900, "Saltmarket", !test && !hidden)) platform::fatal("Saltmarket needs a graphics driver with OpenGL 3.3.\n\nUpdating the graphics driver from the PC maker, Intel, AMD or NVIDIA usually fixes this.");
+    if (!platform::create(1600, 900, "Saltmarket", !test && !hidden)) {
+        if (platform::touchScreen()) { platform::notice("Saltmarket needs OpenGL ES 3.0, which this phone's graphics driver does not offer."); return 2; }
+        platform::fatal("Saltmarket needs a graphics driver with OpenGL 3.3.\n\nUpdating the graphics driver from the PC maker, Intel, AMD or NVIDIA usually fixes this.");
+    }
     platform::vsync(true); if (!test) g->set.load();
     g->render.safe = safe; if (safe) platform::log("safe mode");
     bool sound = !test && !hidden; unsigned generation = platform::contextGeneration();
@@ -37,6 +40,7 @@ int runGame(int argc, char** argv) {
         g->input.endFrame(); if (!platform::pump(g->input)) break;
         if (platform::takeSuspend()) { g->suspend(); continue; }
         if (platform::takeResume()) g->resume();
+        if (platform::takeLowMemory()) { if (g->screen == Screen::Play) g->saveNow(); g->set.save(); platform::log("low memory: saved"); }
         if (platform::contextGeneration() != generation) { generation = platform::contextGeneration(); rebuild(g, sound); quality = -1; slow = quick = 0; last = platform::now(); }
         if (quality != g->set.quality) { quality = g->set.quality; g->render.quality = safe ? SAFE_QUALITY : QUALITY[quality]; }
         // phones time the frame on the CPU, since timer queries are not in GLES 3.0

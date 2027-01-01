@@ -51,6 +51,11 @@ void stopAudio();
 
 // Phone services. On Windows these do nothing.
 bool touchScreen();             // true on a phone: touch controls replace the keyboard and mouse
+void notice(const std::string& message);  // a plain message to the player that does not end the app
+float residentMb();             // memory this process holds, in MB; 0 where unknown
+float totalRamMb();             // the phone or PC memory, in MB; 0 where unknown
+bool takeLowMemory();           // the system is short of memory: save now
+void frameDivisor(int n);       // 1 for 60 frames a second, 2 for a steady 30 on phones
 float uiDensity();              // pixels per dp on a phone, so one interface unit is one dp; 0 on desktop
 void showKeyboard(bool on);     // the phone's text keyboard, for typing a name
 void wifiLock(bool on);         // keeps Wi-Fi passing the broadcasts that friends' shops are found by

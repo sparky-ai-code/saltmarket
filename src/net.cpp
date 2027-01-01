@@ -28,6 +28,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <cerrno>
+#include <dlfcn.h>
 #endif
 
 constexpr uint32_t HELLO = 0x314D4C53, ASK = 0x3F4D4C53, REPLY = 0x214D4C53, MAX_FROM_GUEST = 64 * 1024, MAX_FROM_HOST = 8 * 1024 * 1024;
@@ -263,13 +264,17 @@ void RoomFinder::ask(bool everyone) {
         for (auto* u = ad->FirstUnicastAddress; u; u = u->Next) each(ntohl(reinterpret_cast<sockaddr_in*>(u->Address.lpSockaddr)->sin_addr.s_addr), u->OnLinkPrefixLength);
     }
 #else
-    ifaddrs* list = nullptr; if (getifaddrs(&list) != 0) return;
+    // getifaddrs is Android 7 and later, so it is looked up at run time; older phones ask only the broadcast address
+    using GetIfAddrs = int (*)(ifaddrs**); using FreeIfAddrs = void (*)(ifaddrs*);
+    auto getifaddrs_ = reinterpret_cast<GetIfAddrs>(dlsym(RTLD_DEFAULT, "getifaddrs"));
+    auto freeifaddrs_ = reinterpret_cast<FreeIfAddrs>(dlsym(RTLD_DEFAULT, "freeifaddrs"));
+    ifaddrs* list = nullptr; if (!getifaddrs_ || getifaddrs_(&list) != 0) return;
     for (auto* a = list; a; a = a->ifa_next) {
         if (!a->ifa_addr || !a->ifa_netmask || a->ifa_addr->sa_family != AF_INET || !(a->ifa_flags & IFF_UP) || (a->ifa_flags & IFF_LOOPBACK)) continue;
         uint32_t ip = ntohl(reinterpret_cast<sockaddr_in*>(a->ifa_addr)->sin_addr.s_addr), mask = ntohl(reinterpret_cast<sockaddr_in*>(a->ifa_netmask)->sin_addr.s_addr);
         each(ip, __builtin_popcount(mask));
     }
-    freeifaddrs(list);
+    freeifaddrs_(list);
 #endif
 }
 

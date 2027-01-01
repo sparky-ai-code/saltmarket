@@ -187,7 +187,8 @@ std::string Game::stateLine() {
                       " pitch=" + hundredths(pitch) + " target=" + std::to_string(int(target.kind)) + " W=" + std::to_string(int(ui.W)) + " H=" + std::to_string(int(ui.H)) +
                       " scale=" + std::to_string(ui.s) + " oy=" + std::to_string(int(pageOy)) + " kb=" + std::to_string(int(keyboardUp)) +
                       " till=" + std::to_string(phase) + " total=" + std::to_string(total) + " card=" + std::to_string(int(till && till->till.card)) +" drv=" + std::to_string(int(world.truck.driver)) +
-                      " tx=" + hundredths(world.truck.pos.x) + " tz=" + hundredths(world.truck.pos.z);
+                      " tx=" + hundredths(world.truck.pos.x) + " tz=" + hundredths(world.truck.pos.z) + " mem=" + std::to_string(int(platform::residentMb())) +
+                      " draws=" + std::to_string(render.drawn) + " tris=" + std::to_string(render.tris) + " level=" + std::to_string(set.quality);
     if (ground) out += " bx=" + hundredths(ground->pos.x) + " by=" + hundredths(ground->pos.y) + " bz=" + hundredths(ground->pos.z);
     if (shelf) {
         vec3 front = shelf->toWorld({-.3f, 0, 1.3f}), aim = shelf->toWorld(shelf->def().slots[0].pos);

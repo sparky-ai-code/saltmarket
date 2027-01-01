@@ -1,9 +1,9 @@
-// Android: a NativeActivity with OpenGL ES 3.0, AAudio, the APK's assets, and JNI for the few services only Java has
-// (fonts, PNG decoding, the Wi-Fi multicast lock, the soft keyboard's characters, the start-up intent).
-#include <aaudio/AAudio.h>
+// Android 5.0 and later: a NativeActivity with OpenGL ES 3.0, sound through AAudio (Android 8+) or OpenSL ES, the
+// APK's assets, and JNI for the few services only Java has. Nothing newer than API 21 is linked: later calls are looked
+// up at run time.
 #include <android/asset_manager.h>
-#include <android/configuration.h>
 #include <android/bitmap.h>
+#include <android/configuration.h>
 #include <android/input.h>
 #include <android/keycodes.h>
 #include <android/log.h>
@@ -12,9 +12,13 @@
 #include <android_native_app_glue.h>
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
+#include <SLES/OpenSLES.h>
+#include <SLES/OpenSLES_Android.h>
+#include <dlfcn.h>
 #include <jni.h>
 #include <unistd.h>
 
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <thread>
@@ -27,10 +31,10 @@ android_app* app = nullptr;
 ANativeActivity* act = nullptr;
 JavaVM* vm = nullptr;
 EGLDisplay display = EGL_NO_DISPLAY; EGLSurface surface = EGL_NO_SURFACE; EGLContext context = EGL_NO_CONTEXT;
-bool windowUp = false, paused = false, suspendPending = false, resumePending = false, lockHeld = false;
-unsigned generation = 0;
+bool windowUp = false, paused = false, suspendPending = false, resumePending = false, lowMemory = false, lockHeld = false, noEs3 = false;
+unsigned generation = 0; int swapDivisor = 1;
 Input* input = nullptr;
-AAudioStream* stream = nullptr; std::function<void(float*, int)> fillSound;
+std::function<void(float*, int)> fillSound;
 jobject multicast = nullptr, charMap = nullptr;  // global references
 
 JNIEnv* jni() {
@@ -41,23 +45,26 @@ JNIEnv* jni() {
 void clearJava(JNIEnv* env) { if (env->ExceptionCheck()) { env->ExceptionDescribe(); env->ExceptionClear(); } }
 double clockNow() { timespec t{}; clock_gettime(CLOCK_MONOTONIC, &t); return double(t.tv_sec) + double(t.tv_nsec) * 1e-9; }
 const char* const ASSET = "@asset/";
+void note(const std::string& s) { __android_log_print(ANDROID_LOG_INFO, "Saltmarket", "%s", s.c_str()); }
 
 // ---------------------------------------------------------------- graphics context
 
 bool makeContext(ANativeWindow* win) {
     display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    if (display == EGL_NO_DISPLAY || !eglInitialize(display, nullptr, nullptr)) return false;
+    if (display == EGL_NO_DISPLAY || !eglInitialize(display, nullptr, nullptr)) { note("no EGL display"); return false; }
     const EGLint attribs[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 0, EGL_NONE};
     EGLConfig config = nullptr; EGLint count = 0;
-    if (!eglChooseConfig(display, attribs, &config, 1, &count) || !count) return false;
+    if (!eglChooseConfig(display, attribs, &config, 1, &count) || !count) { noEs3 = true; note("no OpenGL ES 3.0 configuration"); return false; }
     EGLint format = 0; eglGetConfigAttrib(display, config, EGL_NATIVE_VISUAL_ID, &format); ANativeWindow_setBuffersGeometry(win, 0, 0, format);
-    surface = eglCreateWindowSurface(display, config, win, nullptr); if (surface == EGL_NO_SURFACE) return false;
+    surface = eglCreateWindowSurface(display, config, win, nullptr); if (surface == EGL_NO_SURFACE) { note("no window surface"); return false; }
     const EGLint ctx[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
-    context = eglCreateContext(display, config, EGL_NO_CONTEXT, ctx); if (context == EGL_NO_CONTEXT) return false;
-    if (!eglMakeCurrent(display, surface, surface, context)) return false;
-    eglSwapInterval(display, 1);
+    context = eglCreateContext(display, config, EGL_NO_CONTEXT, ctx);
+    if (context == EGL_NO_CONTEXT || !eglMakeCurrent(display, surface, surface, context)) { noEs3 = true; note("no OpenGL ES 3.0 context"); return false; }
+    const char* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+    if (!version || strncmp(version, "OpenGL ES 3", 11) != 0) { noEs3 = true; note(std::string("driver is not ES 3.0: ") + (version ? version : "?")); return false; }
+    eglSwapInterval(display, swapDivisor);
     platform::log(std::string("graphics ") + reinterpret_cast<const char*>(glGetString(GL_RENDERER)) + ", " + reinterpret_cast<const char*>(glGetString(GL_VENDOR)));
-    platform::log(std::string("driver ") + reinterpret_cast<const char*>(glGetString(GL_VERSION)));
+    platform::log(std::string("driver ") + version);
     return true;
 }
 void dropContext() {
@@ -69,6 +76,7 @@ void dropContext() {
 }
 
 // Keeps the screen on, stays out of camera cut-outs and hides the navigation bar where the phone allows it.
+// Every call here is optional: a missing method on an older phone is skipped, not fatal.
 void setupWindow() {
     JNIEnv* env = jni(); if (!env || !act->clazz) return;
     jclass ctx = env->GetObjectClass(act->clazz);
@@ -76,7 +84,7 @@ void setupWindow() {
     if (!getWindow) return;
     jobject window = env->CallObjectMethod(act->clazz, getWindow); clearJava(env); if (!window) return;
     jclass winCls = env->GetObjectClass(window);
-    jmethodID addFlags = env->GetMethodID(winCls, "addFlags", "(I)V");
+    jmethodID addFlags = env->GetMethodID(winCls, "addFlags", "(I)V"); clearJava(env);
     if (addFlags) { env->CallVoidMethod(window, addFlags, 0x80); clearJava(env); }  // FLAG_KEEP_SCREEN_ON
     jmethodID getAttrs = env->GetMethodID(winCls, "getAttributes", "()Landroid/view/WindowManager$LayoutParams;"); clearJava(env);
     jmethodID setAttrs = env->GetMethodID(winCls, "setAttributes", "(Landroid/view/WindowManager$LayoutParams;)V"); clearJava(env);
@@ -84,7 +92,7 @@ void setupWindow() {
         jobject attrs = env->CallObjectMethod(window, getAttrs); clearJava(env);
         if (attrs) {
             jclass lp = env->GetObjectClass(attrs);
-            jfieldID cutout = env->GetFieldID(lp, "layoutInDisplayCutoutMode", "I"); clearJava(env);  // Android 9 and later
+            jfieldID cutout = env->GetFieldID(lp, "layoutInDisplayCutoutMode", "I"); clearJava(env);  // Android 9 and later only
             if (cutout) env->SetIntField(attrs, cutout, 2);  // LAYOUT_IN_DISPLAY_CUTOUT_MODE_NEVER
             env->CallVoidMethod(window, setAttrs, attrs); clearJava(env);
         }
@@ -93,7 +101,7 @@ void setupWindow() {
     if (!getDecor) return;
     jobject decor = env->CallObjectMethod(window, getDecor); clearJava(env); if (!decor) return;
     jmethodID setVis = env->GetMethodID(env->GetObjectClass(decor), "setSystemUiVisibility", "(I)V"); clearJava(env);
-    // immersive sticky | hide navigation | fullscreen | layout stable | layout hide navigation | layout fullscreen
+    // immersive sticky | hide navigation | fullscreen | layout stable | layout hide navigation | layout fullscreen (Android 4.4 and later)
     if (setVis) { env->CallVoidMethod(decor, setVis, 0x1000 | 0x2 | 0x4 | 0x100 | 0x200 | 0x400); clearJava(env); }
 }
 
@@ -146,7 +154,9 @@ char typedChar(int32_t code, int32_t meta) {
         if (!map) return 0;
         charMap = env->NewGlobalRef(map);
     }
-    jchar c = env->CallCharMethod(charMap, env->GetMethodID(env->GetObjectClass(charMap), "get", "(II)C"), code, meta); clearJava(env);
+    jmethodID get = env->GetMethodID(env->GetObjectClass(charMap), "get", "(II)C"); clearJava(env);
+    if (!get) return 0;
+    jchar c = env->CallCharMethod(charMap, get, code, meta); clearJava(env);
     return c >= 32 && c < 127 ? char(c) : 0;
 }
 
@@ -186,27 +196,122 @@ int32_t onInput(android_app*, AInputEvent* event) {
 void onCommand(android_app* a, int32_t cmd) {
     switch (cmd) {
         case APP_CMD_INIT_WINDOW:
+            note("window ready");
             if (a->window && makeContext(a->window)) { windowUp = true; generation++; setupWindow(); }
             break;
-        case APP_CMD_TERM_WINDOW: dropContext(); windowUp = false; break;
+        case APP_CMD_TERM_WINDOW: note("window gone"); dropContext(); windowUp = false; break;
         case APP_CMD_PAUSE: if (!paused) { paused = true; suspendPending = true; } break;
         case APP_CMD_RESUME: if (paused) { paused = false; resumePending = true; } break;
+        case APP_CMD_LOW_MEMORY: lowMemory = true; break;
+        case APP_CMD_DESTROY: note("activity destroyed"); break;
     }
 }
 
-// Waits for the system's events, or for at least the ones already here when the game is running.
+// Waits for the system's events when `block` is set, or handles what is already queued.
 void processOne(bool block) {
     void* data = nullptr;
-    int ident = ALooper_pollOnce(block ? -1 : 0, nullptr, nullptr, &data);
+    ALooper_pollOnce(block ? -1 : 0, nullptr, nullptr, &data);
     if (data) { auto* source = static_cast<android_poll_source*>(data); source->process(app, source); }
-    (void)ident;
 }
 
 // ---------------------------------------------------------------- sound
 
-aaudio_data_callback_result_t onSound(AAudioStream*, void*, void* data, int32_t frames) {
+// AAudio is Android 8 and later, so it is looked up at run time; OpenSL ES runs on every version from 2.3.
+struct AAudioApi {
+    void* lib = nullptr;
+    aaudio_result_t (*createBuilder)(AAudioStreamBuilder**) = nullptr;
+    void (*setFormat)(AAudioStreamBuilder*, aaudio_format_t) = nullptr;
+    void (*setChannels)(AAudioStreamBuilder*, int32_t) = nullptr;
+    void (*setRate)(AAudioStreamBuilder*, int32_t) = nullptr;
+    void (*setPerformance)(AAudioStreamBuilder*, aaudio_performance_mode_t) = nullptr;
+    void (*setCallback)(AAudioStreamBuilder*, AAudioStream_dataCallback, void*) = nullptr;
+    aaudio_result_t (*open)(AAudioStreamBuilder*, AAudioStream**) = nullptr;
+    aaudio_result_t (*destroyBuilder)(AAudioStreamBuilder*) = nullptr;
+    aaudio_result_t (*start)(AAudioStream*) = nullptr;
+    aaudio_result_t (*stop)(AAudioStream*) = nullptr;
+    aaudio_result_t (*close)(AAudioStream*) = nullptr;
+};
+AAudioApi aa; AAudioStream* aaStream = nullptr;
+template <class F> F sym(void* lib, const char* name) { return reinterpret_cast<F>(dlsym(lib, name)); }
+bool loadAAudio() {
+    if (aa.lib) return true;
+    void* lib = dlopen("libaaudio.so", RTLD_NOW); if (!lib) return false;
+    aa.createBuilder = sym<decltype(aa.createBuilder)>(lib, "AAudio_createStreamBuilder");
+    aa.setFormat = sym<decltype(aa.setFormat)>(lib, "AAudioStreamBuilder_setFormat");
+    aa.setChannels = sym<decltype(aa.setChannels)>(lib, "AAudioStreamBuilder_setChannelCount");
+    aa.setRate = sym<decltype(aa.setRate)>(lib, "AAudioStreamBuilder_setSampleRate");
+    aa.setPerformance = sym<decltype(aa.setPerformance)>(lib, "AAudioStreamBuilder_setPerformanceMode");
+    aa.setCallback = sym<decltype(aa.setCallback)>(lib, "AAudioStreamBuilder_setDataCallback");
+    aa.open = sym<decltype(aa.open)>(lib, "AAudioStreamBuilder_openStream");
+    aa.destroyBuilder = sym<decltype(aa.destroyBuilder)>(lib, "AAudioStreamBuilder_delete");
+    aa.start = sym<decltype(aa.start)>(lib, "AAudioStream_requestStart");
+    aa.stop = sym<decltype(aa.stop)>(lib, "AAudioStream_requestStop");
+    aa.close = sym<decltype(aa.close)>(lib, "AAudioStream_close");
+    if (!aa.createBuilder || !aa.setFormat || !aa.setChannels || !aa.setRate || !aa.setPerformance || !aa.setCallback || !aa.open ||
+        !aa.destroyBuilder || !aa.start || !aa.stop || !aa.close) return false;
+    aa.lib = lib; return true;
+}
+aaudio_data_callback_result_t onAAudio(AAudioStream*, void*, void* data, int32_t frames) {
     fillSound(static_cast<float*>(data), frames);
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
+}
+bool startAAudio() {
+    if (!loadAAudio()) return false;
+    AAudioStreamBuilder* b = nullptr;
+    if (aa.createBuilder(&b) != AAUDIO_OK) return false;
+    aa.setFormat(b, AAUDIO_FORMAT_PCM_FLOAT); aa.setChannels(b, 2); aa.setRate(b, 44100);
+    aa.setPerformance(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY); aa.setCallback(b, onAAudio, nullptr);
+    bool ok = aa.open(b, &aaStream) == AAUDIO_OK;
+    aa.destroyBuilder(b);
+    if (ok) ok = aa.start(aaStream) == AAUDIO_OK;
+    if (!ok && aaStream) { aa.close(aaStream); aaStream = nullptr; }
+    return ok;
+}
+void stopAAudio() { if (aaStream) { aa.stop(aaStream); aa.close(aaStream); aaStream = nullptr; } }
+
+// OpenSL ES: 16-bit stereo at 44.1 kHz, four buffers of 1024 frames, refilled as each one finishes.
+constexpr int SL_FRAMES = 1024, SL_BUFFERS = 4;
+struct SlApi { SLObjectItf engine = nullptr, mix = nullptr, player = nullptr; SLPlayItf play = nullptr; SLAndroidSimpleBufferQueueItf queue = nullptr; void* lib = nullptr; int oldest = 0; };
+SlApi sl; int16_t slPcm[SL_BUFFERS][SL_FRAMES * 2]; float slMix[SL_FRAMES * 2];
+void slFill(int b) {
+    fillSound(slMix, SL_FRAMES);
+    for (int i = 0; i < SL_FRAMES * 2; i++) slPcm[b][i] = int16_t(std::max(-1.f, std::min(1.f, slMix[i])) * 32767);
+    (*sl.queue)->Enqueue(sl.queue, slPcm[b], sizeof slPcm[b]);
+}
+void SLAPIENTRY onSl(SLAndroidSimpleBufferQueueItf, void*) { slFill(sl.oldest); sl.oldest = (sl.oldest + 1) % SL_BUFFERS; }
+bool startSl() {
+    sl.lib = dlopen("libOpenSLES.so", RTLD_NOW); if (!sl.lib) return false;
+    auto create = sym<SLresult (*)(SLObjectItf*, SLuint32, const SLEngineOption*, SLuint32, const SLInterfaceID*, const SLboolean*)>(sl.lib, "slCreateEngine");
+    auto engineId = sym<SLInterfaceID*>(sl.lib, "SL_IID_ENGINE"), mixId = sym<SLInterfaceID*>(sl.lib, "SL_IID_OUTPUTMIX");
+    auto queueId = sym<SLInterfaceID*>(sl.lib, "SL_IID_ANDROIDSIMPLEBUFFERQUEUE"), playId = sym<SLInterfaceID*>(sl.lib, "SL_IID_PLAY");
+    if (!create || !engineId || !mixId || !queueId || !playId) return false;
+    SLEngineItf engineItf = nullptr;
+    if (create(&sl.engine, 0, nullptr, 0, nullptr, nullptr) != SL_RESULT_SUCCESS) return false;
+    if ((*sl.engine)->Realize(sl.engine, SL_BOOLEAN_FALSE) != SL_RESULT_SUCCESS) return false;
+    if ((*sl.engine)->GetInterface(sl.engine, *engineId, &engineItf) != SL_RESULT_SUCCESS) return false;
+    if ((*engineItf)->CreateOutputMix(engineItf, &sl.mix, 0, nullptr, nullptr) != SL_RESULT_SUCCESS) return false;
+    (*sl.mix)->Realize(sl.mix, SL_BOOLEAN_FALSE);
+    SLDataLocator_AndroidSimpleBufferQueue in = {SL_DATALOCATOR_ANDROIDSIMPLEBUFFERQUEUE, SL_BUFFERS};
+    SLDataFormat_PCM pcm = {SL_DATAFORMAT_PCM, 2, SL_SAMPLINGRATE_44_1, SL_PCMSAMPLEFORMAT_FIXED_16, SL_PCMSAMPLEFORMAT_FIXED_16, SL_SPEAKER_FRONT_LEFT | SL_SPEAKER_FRONT_RIGHT, SL_BYTEORDER_LITTLEENDIAN};
+    SLDataSource src = {&in, &pcm};
+    SLDataLocator_OutputMix out = {SL_DATALOCATOR_OUTPUTMIX, sl.mix}; SLDataSink snk = {&out, nullptr};
+    const SLInterfaceID ids[] = {*queueId, *playId}; const SLboolean req[] = {SL_BOOLEAN_TRUE, SL_BOOLEAN_TRUE};
+    if ((*engineItf)->CreateAudioPlayer(engineItf, &sl.player, &src, &snk, 2, ids, req) != SL_RESULT_SUCCESS) return false;
+    if ((*sl.player)->Realize(sl.player, SL_BOOLEAN_FALSE) != SL_RESULT_SUCCESS) return false;
+    (*sl.player)->GetInterface(sl.player, *playId, &sl.play);
+    (*sl.player)->GetInterface(sl.player, *queueId, &sl.queue);
+    if (!sl.play || !sl.queue) return false;
+    (*sl.queue)->RegisterCallback(sl.queue, onSl, nullptr);
+    for (int b = 0; b < SL_BUFFERS; b++) slFill(b);
+    sl.oldest = 0;
+    return (*sl.play)->SetPlayState(sl.play, SL_PLAYSTATE_PLAYING) == SL_RESULT_SUCCESS;
+}
+void stopSl() {
+    if (sl.play) (*sl.play)->SetPlayState(sl.play, SL_PLAYSTATE_STOPPED);
+    if (sl.player) (*sl.player)->Destroy(sl.player);
+    if (sl.mix) (*sl.mix)->Destroy(sl.mix);
+    if (sl.engine) (*sl.engine)->Destroy(sl.engine);
+    sl = SlApi{}; sl.lib = nullptr;
 }
 
 // Keeps stdout and stderr, which the self-test and tools print to, in the log.
@@ -260,6 +365,18 @@ std::string intentMode() {
     const char* c = env->GetStringUTFChars(value, nullptr); std::string s = c; env->ReleaseStringUTFChars(value, c);
     return s;
 }
+
+// A plain message: a small Java class in the APK shows a toast on the interface thread.
+void showNotice(const std::string& text) {
+    JNIEnv* env = jni(); if (!env || !act) return;
+    jclass ctx = env->GetObjectClass(act->clazz);
+    jmethodID getLoader = env->GetMethodID(ctx, "getClassLoader", "()Ljava/lang/ClassLoader;"); clearJava(env);
+    jobject loader = getLoader ? env->CallObjectMethod(act->clazz, getLoader) : nullptr; clearJava(env);
+    jmethodID loadClass = loader ? env->GetMethodID(env->GetObjectClass(loader), "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;") : nullptr; clearJava(env);
+    jclass notice = loadClass ? static_cast<jclass>(env->CallObjectMethod(loader, loadClass, env->NewStringUTF("com.saltmarket.game.Notice"))) : nullptr; clearJava(env);
+    jmethodID show = notice ? env->GetStaticMethodID(notice, "show", "(Landroid/app/Activity;Ljava/lang/String;)V") : nullptr; clearJava(env);
+    if (show) { env->CallStaticVoidMethod(notice, show, act->clazz, env->NewStringUTF(text.c_str())); clearJava(env); }
+}
 }  // namespace
 
 // ---------------------------------------------------------------- the platform interface
@@ -267,8 +384,11 @@ std::string intentMode() {
 namespace platform {
 bool create(int, int, const char*, bool) {
     // the system hands over the window a little after the activity starts
-    while (!windowUp && !app->destroyRequested) processOne(true);
-    return windowUp;
+    for (;;) {
+        if (windowUp) { note("window and context ready"); return true; }
+        if (noEs3 || app->destroyRequested) { note("no window: es3 missing or destroyed"); return false; }
+        processOne(true);
+    }
 }
 bool pump(Input& in) {
     input = &in;
@@ -292,13 +412,15 @@ void size(int& w, int& h) {
 }
 void captureMouse(bool) {}
 void toggleFullscreen() {}
-void vsync(bool on) { if (display != EGL_NO_DISPLAY) eglSwapInterval(display, on ? 1 : 0); }
+void vsync(bool on) { if (display != EGL_NO_DISPLAY) eglSwapInterval(display, on ? swapDivisor : 0); }
+void frameDivisor(int n) { swapDivisor = n < 1 ? 1 : n; vsync(true); }  // 2 gives a steady 30 frames a second on a 60 Hz screen
 double now() { static double start = clockNow(); return clockNow() - start; }
 void fatal(const std::string& m) {
     log("STOPPED: " + m);
     __android_log_print(ANDROID_LOG_FATAL, "Saltmarket", "%s", m.c_str());
     _exit(1);
 }
+void notice(const std::string& m) { log("notice: " + m); showNotice(m); }
 
 static FILE* logFile() { static FILE* f = fopen(savePath("log.txt").c_str(), "w"); return f; }
 void log(const std::string& line) {
@@ -335,7 +457,8 @@ FontFace openFont(const wchar_t* name, int weight, int px) {
     env->CallVoidMethod(paint, env->GetMethodID(paintCls, "setTextSize", "(F)V"), float(px)); clearJava(env);
     jclass fmCls = env->FindClass("android/graphics/Paint$FontMetrics"); clearJava(env);
     jobject fm = env->NewObject(fmCls, env->GetMethodID(fmCls, "<init>", "()V")); clearJava(env);
-    env->CallVoidMethod(paint, env->GetMethodID(paintCls, "getFontMetrics", "(Landroid/graphics/Paint$FontMetrics;)V"), fm); clearJava(env);
+    // Paint.getFontMetrics(FontMetrics) returns the line spacing as a float
+    env->CallFloatMethod(paint, env->GetMethodID(paintCls, "getFontMetrics", "(Landroid/graphics/Paint$FontMetrics;)F"), fm); clearJava(env);
     float ascent = -env->GetFloatField(fm, env->GetFieldID(fmCls, "ascent", "F")), descent = env->GetFloatField(fm, env->GetFieldID(fmCls, "descent", "F")); clearJava(env);
     f.dc = env->NewGlobalRef(paint); f.ascent = ascent; f.height = ascent + descent;
     return f;
@@ -379,20 +502,12 @@ void closeFont(FontFace& f) {
 
 bool startAudio(std::function<void(float*, int)> fill) {
     fillSound = std::move(fill);
-    AAudioStreamBuilder* b = nullptr;
-    if (AAudio_createStreamBuilder(&b) != AAUDIO_OK) return false;
-    AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_FLOAT); AAudioStreamBuilder_setChannelCount(b, 2); AAudioStreamBuilder_setSampleRate(b, 44100);
-    AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY); AAudioStreamBuilder_setDataCallback(b, onSound, nullptr);
-    bool ok = AAudioStreamBuilder_openStream(b, &stream) == AAUDIO_OK;
-    AAudioStreamBuilder_delete(b);
-    if (ok) ok = AAudioStream_requestStart(stream) == AAUDIO_OK;
-    if (!ok && stream) { AAudioStream_close(stream); stream = nullptr; }
-    return ok;
+    if (startAAudio()) { note("sound: AAudio"); return true; }
+    if (startSl()) { note("sound: OpenSL ES"); return true; }
+    note("sound: none available");
+    return false;
 }
-void stopAudio() {
-    if (!stream) return;
-    AAudioStream_requestStop(stream); AAudioStream_close(stream); stream = nullptr;
-}
+void stopAudio() { stopAAudio(); stopSl(); }
 
 bool touchScreen() { return true; }
 float uiDensity() {
@@ -408,10 +523,12 @@ void wifiLock(bool on) {
         jobject wm = env->CallObjectMethod(act->clazz, env->GetMethodID(ctx, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;"), env->NewStringUTF("wifi")); clearJava(env);
         if (!wm) return;
         jclass wmCls = env->GetObjectClass(wm);
-        jobject lock = env->CallObjectMethod(wm, env->GetMethodID(wmCls, "createMulticastLock", "(Ljava/lang/String;)Landroid/net/wifi/WifiManager$MulticastLock;"), env->NewStringUTF("saltmarket")); clearJava(env);
+        jmethodID create = env->GetMethodID(wmCls, "createMulticastLock", "(Ljava/lang/String;)Landroid/net/wifi/WifiManager$MulticastLock;"); clearJava(env);
+        jobject lock = create ? env->CallObjectMethod(wm, create, env->NewStringUTF("saltmarket")) : nullptr; clearJava(env);
         if (!lock) return;
         multicast = env->NewGlobalRef(lock);
-        env->CallVoidMethod(multicast, env->GetMethodID(env->GetObjectClass(multicast), "setReferenceCounted", "(Z)V"), JNI_FALSE); clearJava(env);
+        jmethodID ref = env->GetMethodID(env->GetObjectClass(multicast), "setReferenceCounted", "(Z)V"); clearJava(env);
+        if (ref) { env->CallVoidMethod(multicast, ref, JNI_FALSE); clearJava(env); }
     }
     if (!multicast) return;
     jmethodID acquire = env->GetMethodID(env->GetObjectClass(multicast), on ? "acquire" : "release", "()V"); clearJava(env);
@@ -419,8 +536,23 @@ void wifiLock(bool on) {
 }
 bool takeSuspend() { bool v = suspendPending; suspendPending = false; return v; }
 bool takeResume() { bool v = resumePending; resumePending = false; return v; }
+bool takeLowMemory() { bool v = lowMemory; lowMemory = false; return v; }
 unsigned contextGeneration() { return generation; }
 std::string launchMode() { return intentMode(); }
+float residentMb() {
+    long pages = 0, rss = 0; FILE* f = fopen("/proc/self/statm", "r");
+    if (!f) return 0;
+    if (fscanf(f, "%ld %ld", &pages, &rss) != 2) rss = 0;
+    fclose(f);
+    return float(rss) * float(sysconf(_SC_PAGESIZE)) / (1024.f * 1024.f);
+}
+float totalRamMb() {
+    FILE* f = fopen("/proc/meminfo", "r"); if (!f) return 0;
+    char line[256]; float mb = 0;
+    while (fgets(line, sizeof line, f)) if (sscanf(line, "MemTotal: %f kB", &mb) == 1) break;
+    fclose(f);
+    return mb / 1024.f;
+}
 }  // namespace platform
 
 // The system calls this on its own thread. Everything else runs from runGame, as on Windows.
@@ -435,5 +567,10 @@ void android_main(android_app* a) {
     int argc = arg.empty() ? 1 : 2;
     int code = runGame(argc, argv);
     platform::log("exit " + std::to_string(code));
+    if (code == 2) {  // no OpenGL ES 3.0: the message is shown, then the app closes without a crash
+        std::this_thread::sleep_for(std::chrono::seconds(4));
+        ANativeActivity_finish(act);
+        return;
+    }
     if (!mode.empty()) _exit(code);  // a test run ends the process so the caller can read the code
 }
