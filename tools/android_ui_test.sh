@@ -67,7 +67,7 @@ launch lift; new_shop; ok "new shop started"
 z0=$(field z)
 ax=$(awk -v w="$(field W)" 'BEGIN { print w * .25 }'); ay=$(awk -v h="$(field H)" 'BEGIN { print h * .55 }')
 adb shell input swipe "$(px "$ax")" "$(px "$ay")" "$(px "$ax")" "$(px "$(awk -v y="$ay" 'BEGIN { print y - 60 }')")" 600
-sleep 1; z1=$(field z)
+wait_for "test \"\$(field z)\" != \"\$z0\"" 5; z1=$(field z)
 awk -v a="${z0:-0}" -v b="${z1:-0}" 'BEGIN { exit !(b > a) }' && ok "walked a little (z $z0 to $z1)" || fail "the stick did not walk ($z0 to $z1)"
 tap_btn Tap 5 || fail "no Tap button: no box in reach"
 wait_for 'state | grep -q "holding=1"' 4 || fail "the box was not lifted"
