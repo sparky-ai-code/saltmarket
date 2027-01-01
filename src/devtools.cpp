@@ -35,8 +35,8 @@ int bench(Game& g) {
 // hand, at a shelf, at the till and driving. Written as PNG files to dir.
 int phoneShots(Game& g, const std::string& dir) {
     std::filesystem::create_directories(dir);
-    const int w = 2400, h = 1080; bool touch = g.touchControls, uiTouch = g.ui.touch; float density = g.ui.density;
-    g.touchControls = true; g.ui.touch = true; g.ui.density = 2.625f;
+    const int w = 2400, h = 1080; bool touch = g.touchControls;
+    g.setPhone(true);
     auto shot = [&](const std::string& n, auto setup) {
         g.world.newGame(); g.demo(g.world); g.world.players[0].active = true; g.screen = Screen::Play; g.panel = Panel::None; g.place = {}; g.freeze = true; g.hud = true; g.input = {}; g.input.focus = false; g.feet = {4, 0, 3}; g.time = 12; g.tab = Tab::Order; setup();
         g.draw(w, h);  // sizes the canvas first, so the round buttons are laid out for this screen
@@ -51,7 +51,7 @@ int phoneShots(Game& g, const std::string& dir) {
         if (shelf) { g.feet = shelf->toWorld({-.3f, 0, 1.3f}); g.lookAtPoint(shelf->toWorld(shelf->def().slots[0].pos + vec3{0, .15f, 0})); } });
     shot("till", [&] { Furn& f = g.world.furn[0]; for (auto& s : g.world.staff) s.furn = 0; f.till = {}; f.till.phase = TillPhase::Scanning; int k = 0; for (int p : {0, 1, 4, 8, 14, 22, 28, 2, 6}) f.till.items.push_back({uint8_t(p), k++ < 3}); f.till.player = 0; g.world.players[0].till = f.id; Customer c; c.id = 90001; c.seed = 21; c.state = CS::Checkout; c.till = f.id; c.pos = f.toWorld(TILL_CUSTOMER); c.yaw = f.yaw() + PI; g.world.customers.push_back(c); f.till.cust = c.id; });
     shot("drive", [&] { g.world.truck.driver = 0; g.world.truck.pos = {30, 0, -8}; g.world.truck.speed = 6; });
-    g.touchControls = touch; g.ui.touch = uiTouch; g.ui.density = density;
+    g.setPhone(touch);
     return 0;
 }
 
