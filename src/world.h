@@ -136,8 +136,8 @@ class NavGrid {
     bool sight(vec2 a, vec2 b) const;
 };
 
-constexpr int MAX_PLAYERS = 4;
-constexpr uint32_t SAVE_VERSION = 3;
+constexpr int MAX_PLAYERS = 10;  // the host and up to nine friends in one room
+constexpr uint32_t SAVE_VERSION = 4;  // also the network protocol: 4-player builds (3) cannot join 10-player rooms
 
 class World {
   public:
@@ -165,7 +165,8 @@ class World {
 
     World();
     void newGame();
-    void io(Archive& a);
+    void io(Archive& a); void ioPlayers(Archive& a);
+    uint32_t fileVersion = SAVE_VERSION;  // the version a save was read from: version 3 holds four players
     bool save(const std::string& path);
     bool load(const std::string& path);
 

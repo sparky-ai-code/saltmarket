@@ -47,6 +47,7 @@ float sunShadow(vec3 p, vec3 n) {
 // Soft shadow from the ceiling lights, which grounds shelves and people on the shop floor.
 float ceilingShadow(vec3 p, vec3 n) {
     vec3 s = (uTopVP * vec4(p + n * .03, 1.)).xyz * .5 + .5;
+    if (any(lessThan(s.xy, vec2(0.))) || any(greaterThan(s.xy, vec2(1.)))) return 1.;  // outside the map is lit
     float r = 0., a = hash(gl_FragCoord.xy) * 6.283;
     for (int i = 0; i < 10; i++) { float t = (float(i) + .5) / 10.; float k = a + float(i) * 2.4; r += texture(uTopMap, vec3(s.xy + vec2(cos(k), sin(k)) * sqrt(t) * .016, s.z - .004)); }
     return r / 10.;

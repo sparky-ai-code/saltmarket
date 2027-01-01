@@ -88,7 +88,13 @@ static void fill(float* out, int n) {
     }
 }
 
-void init() { synth(); composer = std::thread(compose); platform::startAudio(fill); }
+void init() {
+    static bool built = false;  // a game rebuilt after the graphics context was lost keeps the same sounds
+    if (built) return;
+    built = true; synth(); composer = std::thread(compose); platform::startAudio(fill);
+}
+void suspend() { platform::stopAudio(); }
+void resume() { platform::startAudio(fill); }
 void shutdown() { platform::stopAudio(); if (composer.joinable()) composer.join(); }
 void play(Snd s, float vol, float pan, float pitch) {
     if (vol < .01f) return;

@@ -1,6 +1,7 @@
 #include "world.h"
 
 #include <cstdio>
+#include <cstdlib>
 
 const char* bubbleText(Bubble b) {
     switch (b) {
@@ -71,9 +72,20 @@ void World::newGame() {
     changed();
 }
 
+// Version 3 saves hold four players; everyone after that, the full room of ten. Empty slots read back as empty.
+void World::ioPlayers(Archive& a) {
+    size_t held = fileVersion == 3 ? 4 : MAX_PLAYERS;
+    for (size_t i = 0; i < MAX_PLAYERS; i++) {
+        if (i < held) a.io(players[i]);
+        else if (a.reading) players[i] = Player{};
+    }
+}
+
 void World::io(Archive& a) {
     a.all(shopName, money, loan, xp, level, day, minute, reputation, open, lights, dayOver, licences, expansion, wall, floor, price, furn, boxes,
-          customers, staff, orders, litter, players, truck, today, history, nextId, layoutRev);
+          customers, staff, orders, litter);
+    ioPlayers(a);
+    a.all(truck, today, history, nextId, layoutRev);
     if (!a.reading) return;
     // Anything used as an index is checked here, once, so the rest of the code can trust it.
     if (price.size() != PRODUCTS.size() || expansion >= EXPANSIONS.size() || wall >= WALLS.size() || floor >= FLOORS.size()) a.bad = true;
@@ -114,11 +126,11 @@ bool World::load(const std::string& path) {
     fclose(f);
     uint32_t magic = 0, v = 0;
     a.all(magic, v);
-    if (magic != 0x544C4153 || v != SAVE_VERSION) return false;
-    World w; w.io(a);
+    if (magic != 0x544C4153 || (v != 3 && v != SAVE_VERSION)) return false;
+    World w; w.fileVersion = v; w.io(a);
     if (a.bad) return false;
     auto keep = players;
-    *this = w;
+    *this = w; fileVersion = SAVE_VERSION;
     players = keep;
     for (auto& p : players) p.box = p.till = 0;
     // Shoppers are not worth restoring; whatever they held goes back into the ledger as unsold stock.

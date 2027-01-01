@@ -6,29 +6,34 @@ constexpr int THUMB_FURN = 40, THUMB_ROLE = 54, THUMB_CREW = 60;
 // ---------------------------------------------------------------- widgets
 
 static vec4 rgba(uint32_t c, float a) { return {float(c >> 16 & 255) / 255, float(c >> 8 & 255) / 255, float(c & 255) / 255, a}; }
-void Ui::begin(Renderer& rr, Input& i, int w, int h) { r = &rr; in = &i; s = std::min(float(h) / 900, float(w) / 1280); W = w / s; H = h / s; noClip(); hot.clear(); }
-void Ui::rect(float x, float y, float w, float h, uint32_t c, float a, float rad, float border, float blur) { r->uiRect(x * s, y * s, w * s, h * s, rgba(c, a), rad * s, border * s, blur * s); }
+void Ui::begin(Renderer& rr, Input& i, int w, int h) {
+    r = &rr; in = &i; s = touch ? density : std::min(float(h) / 900, float(w) / 1280); W = w / s; H = h / s; noClip(); hot.clear();
+    contentH = maxY; maxY = 0; prevPans = pans; pans.clear();
+}
+void Ui::rect(float x, float y, float w, float h, uint32_t c, float a, float rad, float border, float blur) { maxY = std::max(maxY, zY(y + h)); r->uiRect(zX(x) * s, (zY(y) - oy) * s, w * zk * s, h * zk * s, rgba(c, a), rad * zk * s, border * zk * s, blur * zk * s); }
 void Ui::card(float x, float y, float w, float h, uint32_t c, float rad) { rect(x, y + 5, w, h, 0x0B1722, .30f, rad, 0, 14); rect(x, y, w, h, c, 1, rad); }
-void Ui::text(const std::string& t, float x, float y, float size, uint32_t c, FontId f, float a) { r->uiText(t, x * s, y * s, size * s, rgba(c, a), f); }
+void Ui::text(const std::string& t, float x, float y, float size, uint32_t c, FontId f, float a) { maxY = std::max(maxY, zY(y + size)); r->uiText(t, zX(x) * s, (zY(y) - oy) * s, size * zk * s, rgba(c, a), f); }
 void Ui::center(const std::string& t, float x, float y, float size, uint32_t c, FontId f, float a) { text(t, x - width(t, size, f) / 2, y, size, c, f, a); }
 void Ui::right(const std::string& t, float x, float y, float size, uint32_t c, FontId f, float a) { text(t, x - width(t, size, f), y, size, c, f, a); }
 float Ui::wrap(const std::string& t, float x, float y, float w, float size, uint32_t c, FontId f) { std::string line, word; auto flush = [&] { text(line, x, y, size, c, f); y += size * 1.28f; line.clear(); }; for (size_t i = 0; i <= t.size(); i++) { if (i < t.size() && t[i] != ' ') { word += t[i]; continue; } if (!line.empty() && width(line + " " + word, size, f) > w) flush(); line += (line.empty() ? "" : " ") + word; word.clear(); } if (!line.empty()) flush(); return y; }
-void Ui::thumb(int slot, float x, float y, float w, float h, float a) { r->uiThumb(slot, x * s, y * s, w * s, h * s, {1, 1, 1, a}); }
-bool Ui::over(float x, float y, float w, float h) const { float a = mx(), b = my(); return active && a >= x && b >= y && a < x + w && b < y + h && a >= clip[0] && b >= clip[1] && a < clip[2] && b < clip[3]; }
-void Ui::setClip(float x, float y, float w, float h) { clip[0] = x; clip[1] = y; clip[2] = x + w; clip[3] = y + h; r->uiClip(x * s, y * s, (x + w) * s, (y + h) * s); }
+void Ui::thumb(int slot, float x, float y, float w, float h, float a) { r->uiThumb(slot, zX(x) * s, (zY(y) - oy) * s, w * zk * s, h * zk * s, {1, 1, 1, a}); }
+bool Ui::over(float x0, float y0, float w0, float h0) const { float x = zX(x0), y = zY(y0), w = w0 * zk, h = h0 * zk, a = mx(), b = my(); return active && a >= x && b >= y && a < x + w && b < y + h && a >= clip[0] && b >= clip[1] && a < clip[2] && b < clip[3]; }
+void Ui::setClip(float x, float y, float w, float h) { clip[0] = x; clip[1] = y; clip[2] = x + w; clip[3] = y + h; r->uiClip(x * s, (y - oy) * s, (x + w) * s, (y + h - oy) * s); }
 void Ui::noClip() { clip[0] = clip[1] = 0; clip[2] = clip[3] = 1e5f; if (r) r->uiNoClip(); }
 static uint32_t shadeOf(uint32_t c, float k) { auto f = [&](uint32_t v) { return uint32_t(clampv(float(v & 255) * k, 0.f, 255.f)); }; return f(c >> 16) << 16 | f(c >> 8) << 8 | f(c); }
 bool Ui::button(const std::string& t, float x, float y, float w, float h, uint32_t c, bool on, float size) {
+    if (touch) { float m = 48 / zk; if (w < m) { x -= (m - w) / 2; w = m; } if (h < m) { y -= (m - h) / 2; h = m; } }  // 48 dp to touch, drawn and hit alike
     bool o = over(x, y, w, h); if (o) hot = t; bool light = ((c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255)) / 10 > 175; uint32_t ink = light ? INK : 0xFFF8E8; float rad = std::min(10.f, h / 2);
     if (!on) { rect(x, y, w, h, 0xCFC6B4, .8f, rad); center(t, x + w / 2, y + h / 2 - size * .60f, size, 0x8B8778, FONT_BOLD); return false; }
     bool dn = o && in->mdown[0]; rect(x, y + 3, w, h, shadeOf(c, .72f), 1, rad); rect(x, y + (dn ? 2.f : 0.f), w, h, o ? shadeOf(c, 1.08f) : c, 1, rad); center(t, x + w / 2, y + (dn ? 2.f : 0.f) + h / 2 - size * .60f, size, ink, FONT_BOLD);
     if (o && in->mpressed[0]) { clicked = true; return true; } return false;
 }
 bool Ui::slider(const std::string& id, float x, float y, float w, float& v, float lo, float hi) {
-    bool o = over(x - 10, y - 12, w + 20, 32); if (o && in->mpressed[0]) focus = id; if (o) hot = id; float t = (v - lo) / (hi - lo); rect(x, y, w, 8, 0xD8CCB2, 1, 4); rect(x, y, w * t, 8, TEAL, 1, 4); rect(x + w * t - 11, y - 7, 22, 22, INK, 1, 11); rect(x + w * t - 7, y - 3, 14, 14, PAPER, 1, 7);
+    bool o = touch ? over(x - 18, y - 26, w + 36, 52) : over(x - 10, y - 12, w + 20, 32); if (o && in->mpressed[0]) focus = id; if (o) hot = id; float t = (v - lo) / (hi - lo); rect(x, y, w, 8, 0xD8CCB2, 1, 4); rect(x, y, w * t, 8, TEAL, 1, 4); rect(x + w * t - 11, y - 7, 22, 22, INK, 1, 11); rect(x + w * t - 7, y - 3, 14, 14, PAPER, 1, 7);
     if (focus == id && in->mdown[0]) { v = clampv(lo + (hi - lo) * (mx() - x) / w, lo, hi); return true; } if (focus == id && !in->mdown[0]) focus.clear(); return false;
 }
 bool Ui::field(const std::string& id, float x, float y, float w, float h, std::string& v, size_t n) {
+    if (touch && h < 48) { y -= (48 - h) / 2; h = 48; }
     bool o = over(x, y, w, h); if (o) hot = id; if (in->mpressed[0]) { if (o) focus = id; else if (focus == id) focus.clear(); } bool on = focus == id; rect(x, y, w, h, WHITE, 1, 8); rect(x, y, w, h, on ? TEAL : 0xCDBF9F, 1, 8, 2.5f); text(v + (on && std::fmod(platform::now(), 1.0) < .5 ? "|" : ""), x + 12, y + h / 2 - 12, 20, INK, FONT_BOLD);
     if (!on) return false; for (char c : in->text) if (v.size() < n) v += c; if (in->pressed[K_BACK] && !v.empty()) v.pop_back(); if (in->pressed[K_ENTER]) { focus.clear(); return true; } return false;
 }
@@ -66,7 +71,7 @@ void Game::joinUi() {
     if (more) ui.noClip();
     if (rooms.empty()) {
         ui.rect(x + 40, top, w - 80, view, SAND, 1, 12); float cy = top + 70; for (int k = 0; k < 3; k++) { float p = float(std::fmod(platform::now() * .5 + k / 3.0, 1.0)), d = 24 + p * 96; ui.rect(ui.W / 2 - d / 2, cy - d / 2, d, d, TEAL, (1 - p) * .8f, d / 2, 3); } ui.rect(ui.W / 2 - 9, cy - 9, 18, 18, TEAL, 1, 9);
-        ui.center("Your friend's shop will appear here", ui.W / 2, top + 146, 24, INK, FONT_BOLD); ui.center("On their PC: open the shop, press Esc and pick Invite friends.", ui.W / 2, top + 186, 19, MUTE); ui.center("Both PCs need to be on the same network.", ui.W / 2, top + 212, 19, MUTE);
+        ui.center("Your friend's shop will appear here", ui.W / 2, top + 146, 24, INK, FONT_BOLD); ui.center(touchControls ? "On their phone or PC: open the shop, tap Pause and pick Invite friends." : "On their PC: open the shop, press Esc and pick Invite friends.", ui.W / 2, top + 186, 19, MUTE); ui.center("Both PCs need to be on the same network.", ui.W / 2, top + 212, 19, MUTE);
         if (finder.searching() > 8) { ui.center("Nothing yet? Their pause menu says if Windows is blocking friends.", ui.W / 2, top + 262, 19, CORAL, FONT_BOLD); ui.center("Both PCs need the same version of the game.", ui.W / 2, top + 288, 19, MUTE); }
     }
     if (ui.button("Back", x + 40, y + 480, 130, 46, 0x53677A)) { screen = Screen::Title; status.clear(); } if (!status.empty()) ui.text(status, x + 194, y + 492, 19, CORAL, FONT_BOLD);
@@ -92,6 +97,7 @@ void Game::pauseUi() {
 // ---------------------------------------------------------------- HUD
 
 void Game::prompt(const std::vector<std::pair<std::string, std::string>>& keys) {
+    if (touchControls) return;  // on a phone the touch buttons carry the same words
     float w = 0; for (auto& [k, t] : keys) w += std::max(34.f, ui.width(k, 18, FONT_BOLD) + 18) + 10 + ui.width(t, 20) + 26; float x = (ui.W - w + 26) / 2, y = ui.H - 92; if (keys.empty()) return; ui.rect(x - 18, y - 10, w + 10, 54, 0x0F2233, .66f, 14);
     for (auto& [k, t] : keys) { float kw = std::max(34.f, ui.width(k, 18, FONT_BOLD) + 18); ui.rect(x, y + 2, kw, 32, 0xBFAF8E, 1, 7); ui.rect(x, y, kw, 31, PAPER, 1, 7); ui.center(k, x + kw / 2, y + 5, 18, INK, FONT_BOLD); x += kw + 10; ui.text(t, x, y + 4, 20, 0xFFF6E3); x += ui.width(t, 20) + 26; }
 }
@@ -109,39 +115,65 @@ std::vector<std::pair<std::string, std::string>> Game::hints() {
     return h;
 }
 void Game::hudUi() {
-    // money, level and reputation
+    // money, level and reputation. On a phone the cards are drawn at 65% in the corners, and the first day is one line.
+    const float hk = touchControls ? .65f : 1;
+    ui.zoom(hk, 0, 0);
     ui.card(24, 22, 252, 92, PAPER, 14); ui.text(money(world.money), 42, 32, 34, world.money < 0 ? CORAL : INK, FONT_BOLD); ui.text("Level " + std::to_string(world.level), 42, 78, 17, MUTE, FONT_BOLD); ui.rect(112, 84, 146, 9, 0xD8CCB2, 1, 4.5f); ui.rect(112, 84, 146 * clampv(float(world.xp) / world.xpNeed(), .03f, 1.f), 9, GOLD, 1, 4.5f);
-    int hh = int(world.minute) / 60, mm = int(world.minute) % 60 / 5 * 5; char clock[16]; snprintf(clock, sizeof clock, "%02d:%02d", hh, mm); ui.card(ui.W - 256, 22, 232, 92, PAPER, 14); ui.text("Day " + std::to_string(world.day), ui.W - 238, 33, 20, MUTE, FONT_BOLD); ui.right(clock, ui.W - 42, 28, 34, INK, FONT_BOLD);
+    int hh = int(world.minute) / 60, mm = int(world.minute) % 60 / 5 * 5; char clock[16]; snprintf(clock, sizeof clock, "%02d:%02d", hh, mm); ui.zoom(hk, ui.W, 0); ui.card(ui.W - 256, 22, 232, 92, PAPER, 14); ui.text("Day " + std::to_string(world.day), ui.W - 238, 33, 20, MUTE, FONT_BOLD); ui.right(clock, ui.W - 42, 28, 34, INK, FONT_BOLD);
     ui.rect(ui.W - 240, 78, 78, 24, world.open ? TEAL : 0xB9553F, 1, 12); ui.center(world.open ? "OPEN" : "CLOSED", ui.W - 201, 81, 15, 0xFFF8E8, FONT_BOLD); ui.right("Good name " + std::to_string(int(world.reputation)), ui.W - 42, 81, 17, MUTE, FONT_BOLD);
     if (!world.orders.empty()) { ui.rect(ui.W - 256, 124, 232, 34, 0x0F2233, .66f, 10); float e = 1e9f; for (auto& o : world.orders) e = std::min(e, o.eta); ui.text("Delivery in " + std::to_string(int(e) + 1) + " s", ui.W - 240, 130, 18, 0xFFF6E3); }
-    // first-day checklist
-    if (world.day == 1 && !(done.lifted && done.stocked && done.opened && done.served && done.ordered)) { ui.rect(24, 130, 330, 196, 0x0F2233, .62f, 14); ui.text("First day", 42, 140, 22, 0xFFF3DC, FONT_BOLD); const std::pair<bool, const char*> s[] = {{done.lifted, "Lift a delivery box"}, {done.stocked, "Fill a shelf with it"}, {done.opened, "Turn the window sign to open"}, {done.served, "Serve someone at the checkout"}, {done.ordered, "Order more at the office desk"}}; for (int k = 0; k < 5; k++) { float y = 174 + k * 29.f; ui.rect(44, y + 2, 18, 18, s[k].first ? TEAL : 0x8FA0AE, 1, 5, s[k].first ? 0 : 2); ui.text(s[k].second, 74, y - 1, 18, s[k].first ? 0x9FB4C2 : 0xFFF6E3); } }
+    // first-day checklist. On a phone it is one line with only the next step, under the money card.
+    ui.zoom(1);
+    const std::pair<bool, const char*> s[] = {{done.lifted, "Lift a delivery box"}, {done.stocked, "Fill a shelf with it"}, {done.opened, "Turn the window sign to open"}, {done.served, "Serve someone at the checkout"}, {done.ordered, "Order more at the office desk"}};
+    if (world.day == 1 && !(done.lifted && done.stocked && done.opened && done.served && done.ordered)) {
+        if (touchControls) {
+            const char* next = ""; for (auto& step : s) if (!step.first && !*next) next = step.second;
+            if (!driving()) { std::string t = std::string("Next: ") + next; float w = ui.width(t, 17, FONT_BOLD) + 24; ui.rect(24, 88, w, 28, 0x0F2233, .62f, 14); ui.text(t, 36, 93, 17, 0xFFF3DC, FONT_BOLD); }
+        } else {
+            ui.rect(24, 130, 330, 196, 0x0F2233, .62f, 14); ui.text("First day", 42, 140, 22, 0xFFF3DC, FONT_BOLD);
+            for (int k = 0; k < 5; k++) { float y = 174 + k * 29.f; ui.rect(44, y + 2, 18, 18, s[k].first ? TEAL : 0x8FA0AE, 1, 5, s[k].first ? 0 : 2); ui.text(s[k].second, 74, y - 1, 18, s[k].first ? 0x9FB4C2 : 0xFFF6E3); }
+        }
+    }
     for (size_t k = 0; k < toasts.size(); k++) { auto& t = toasts[k]; float a = std::min({1.f, t.age * 6, (4.6f - t.age) * 2}), w = ui.width(t.t, 20, FONT_BOLD) + 44, y = 34 + float(k) * 50; ui.rect(ui.W / 2 - w / 2, y, w, 40, t.bad ? 0xB9553F : 0x1E4F5C, .92f * a, 20); ui.center(t.t, ui.W / 2, y + 8, 20, 0xFFF8E8, FONT_BOLD, a); }
     if (panel != Panel::None || me().till) return;
     if (!driving()) { bool on = target.kind != Target::None; ui.rect(ui.W / 2 - (on ? 6 : 3), ui.H / 2 - (on ? 6 : 3), on ? 12 : 6, on ? 12 : 6, WHITE, .9f, 6, on ? 2.5f : 0); }
-    if (const Box* b = world.findBox(me().box)) { ui.card(ui.W - 256, ui.H - 214, 232, 100, PAPER, 14); ui.thumb(b->prod, ui.W - 250, ui.H - 206, 84, 84); ui.wrap(PRODUCTS[b->prod].name, ui.W - 160, ui.H - 200, 128, 18, INK, FONT_BOLD); ui.text(std::to_string(b->count) + " / " + std::to_string(PRODUCTS[b->prod].perBox()), ui.W - 160, ui.H - 150, 24, TEAL, FONT_BOLD); }
-    if (driving()) { ui.card(24, ui.H - 116, 190, 86, PAPER, 14); ui.text(std::to_string(int(std::fabs(world.truck.speed) * 3.6f)), 44, ui.H - 108, 44, INK, FONT_BOLD); ui.text("km/h", 110, ui.H - 84, 18, MUTE); ui.text("Bed " + std::to_string(world.truckLoad()) + "/12", 44, ui.H - 60, 17, MUTE, FONT_BOLD); float d = world.truck.pos.x - DEPOT_POS.x; if (std::fabs(d) > 9) ui.text("Depot " + std::to_string(int(std::fabs(d))) + " m, shop " + std::to_string(int(std::fabs(world.truck.pos.x - SHOP_W / 2))) + " m", 24, ui.H - 146, 18, 0xFFF6E3, FONT_BOLD); }
-    if (target.kind == Target::Slot && !place.on) if (const Furn* f = world.findFurn(target.id)) { const Slot& s = f->slots[size_t(target.slot)]; if (s.prod != NONE) { const Product& p = PRODUCTS[s.prod]; std::string t = std::string(p.brand) + " " + p.name, c = std::to_string(s.count) + " of " + std::to_string(slotCapacity(f->def().slots[size_t(target.slot)], p)) + "    " + money(world.price[s.prod]); float w = std::max(ui.width(t, 20, FONT_BOLD), ui.width(c, 18)) + 40; ui.rect(ui.W / 2 - w / 2, ui.H / 2 + 34, w, 62, 0x0F2233, .66f, 12); ui.center(t, ui.W / 2, ui.H / 2 + 40, 20, 0xFFF6E3, FONT_BOLD); ui.center(c, ui.W / 2, ui.H / 2 + 66, 18, 0xBFE3DD); } }
-    if (place.on) { ui.center(place.ok ? FURN[size_t(place.kind)].name : place.why, ui.W / 2, ui.H / 2 + 40, 22, place.ok ? 0xBFF0D8 : 0xFFC0A8, FONT_BOLD); }
+    if (const Box* b = world.findBox(me().box)) {  // on a phone it sits under the first-day line, clear of the round buttons
+        float bx = touchControls ? 24 : ui.W - 256, by = touchControls ? 176 : ui.H - 214; ui.zoom(hk, 0, 0);
+        ui.card(bx, by, 232, 100, PAPER, 14); ui.thumb(b->prod, bx + 6, by + 8, 84, 84); ui.wrap(PRODUCTS[b->prod].name, bx + 96, by + 14, 128, 18, INK, FONT_BOLD); ui.text(std::to_string(b->count) + " / " + std::to_string(PRODUCTS[b->prod].perBox()), bx + 96, by + 64, 24, TEAL, FONT_BOLD);
+        ui.zoom(1);
+    }
+    if (driving()) {  // on a phone the speed card sits at the top left, clear of the stick
+        float sy = touchControls ? 120 : ui.H - 116, dy = touchControls ? 146 : ui.H - 146;
+        ui.zoom(hk, 0, 0); ui.card(24, sy, 190, 86, PAPER, 14); ui.text(std::to_string(int(std::fabs(world.truck.speed) * 3.6f)), 44, sy + 8, 44, INK, FONT_BOLD); ui.text("km/h", 110, sy + 32, 18, MUTE); ui.text("Bed " + std::to_string(world.truckLoad()) + "/12", 44, sy + 56, 17, MUTE, FONT_BOLD); ui.zoom(1);
+        float d = world.truck.pos.x - DEPOT_POS.x; if (std::fabs(d) > 9) ui.text("Depot " + std::to_string(int(std::fabs(d))) + " m, shop " + std::to_string(int(std::fabs(world.truck.pos.x - SHOP_W / 2))) + " m", 24, dy, 18, 0xFFF6E3, FONT_BOLD);
+    }
+    if (target.kind == Target::Slot && !place.on) if (const Furn* f = world.findFurn(target.id)) { const Slot& s = f->slots[size_t(target.slot)]; if (s.prod != NONE) { const Product& p = PRODUCTS[s.prod]; std::string t = std::string(p.brand) + " " + p.name, c = std::to_string(s.count) + " of " + std::to_string(slotCapacity(f->def().slots[size_t(target.slot)], p)) + "    " + money(world.price[s.prod]); float w = std::max(ui.width(t, 20, FONT_BOLD), ui.width(c, 18)) + 40; if (touchControls) { std::string line = t + "    " + c; float lw = ui.width(line, 18, FONT_BOLD) + 40; ui.rect(ui.W / 2 - lw / 2, 96, lw, 34, 0x0F2233, .66f, 12); ui.center(line, ui.W / 2, 103, 18, 0xFFF6E3, FONT_BOLD); }
+        else { ui.rect(ui.W / 2 - w / 2, ui.H / 2 + 34, w, 62, 0x0F2233, .66f, 12); ui.center(t, ui.W / 2, ui.H / 2 + 40, 20, 0xFFF6E3, FONT_BOLD); ui.center(c, ui.W / 2, ui.H / 2 + 66, 18, 0xBFE3DD); } } }
+    if (place.on) { ui.center(place.ok ? FURN[size_t(place.kind)].name : place.why, ui.W / 2, touchControls ? 100.f : ui.H / 2 + 40, 22, place.ok ? 0xBFF0D8 : 0xFFC0A8, FONT_BOLD); }
     prompt(hints());
 }
 
 // ---------------------------------------------------------------- checkout
 
 void Game::tillUi() {
-    const Furn* f = world.findFurn(me().till); if (!f) return; const Till& t = f->till; float w = 330, x = ui.W - w - 24, y = 134;
+    const Furn* f = world.findFurn(me().till); if (!f) return; const Till& t = f->till; float w = 330, x = ui.W - w - 24, y = touchControls ? 22.f : 134.f;
+    float hk = touchControls ? std::min(.65f, (ui.H - 160) / 330) : 1; ui.zoom(hk, ui.W, 0);  // on a phone the receipt shrinks to clear the round buttons
     ui.card(x, y, w, 330, 0xFFFDF6, 10); ui.center(world.shopName, x + w / 2, y + 14, 22, INK, FONT_SIGN); ui.rect(x + 20, y + 46, w - 40, 2, 0xD8CCB2); std::array<int, 40> n{}; for (auto& i : t.items) if (i.scanned) n[i.prod]++; float r = y + 56; int lines = 0; for (size_t p = 0; p < PRODUCTS.size(); p++) if (n[p]) { if (++lines > 8) { ui.text("...", x + 20, r, 17, MUTE); break; } ui.text(std::to_string(n[p]) + "x " + PRODUCTS[p].name, x + 20, r, 17, INK); ui.right(money(world.price[p] * n[p]), x + w - 20, r, 17, INK, FONT_BOLD); r += 25; } ui.rect(x + 20, y + 276, w - 40, 2, 0xD8CCB2); ui.text("Total", x + 20, y + 286, 26, INK, FONT_BOLD); ui.right(money(t.total), x + w - 20, y + 284, 28, TEAL, FONT_BOLD);
+    ui.zoom(1);
     if (t.phase == TillPhase::Idle) prompt({{"E", "Step away"}}); else if (t.phase == TillPhase::Placing) prompt({{"...", "They're unpacking their basket"}}); else if (t.phase == TillPhase::Scanning) prompt({{"Click", "Scan each item"}, {"Space", "Scan next"}, {"E", "Step away"}});
     if (t.phase != TillPhase::Pay) return;
+    // on a phone the payment panel is pinned to the top left, shrunk to fit the height
+    float pk = touchControls ? std::min(1.f, (ui.H - 24) / (t.card ? 470.f : 420.f)) : 1, base = 12 / pk; ui.zoom(pk, 0, 0);
     if (t.card) {
-        float cw = 300, cx = ui.W / 2 - cw / 2 - 60, cy = 250; ui.card(cx, cy, cw, 470, 0x2B343D, 26); ui.rect(cx + 24, cy + 24, cw - 48, 96, 0xBFE8CF, 1, 10); ui.text("Charge the card", cx + 38, cy + 32, 18, 0x2B4A3A); int v = atoi(typed.c_str()); ui.right(money(v), cx + cw - 38, cy + 60, 40, v == t.total ? 0x1D6B46 : 0x23382E, FONT_BOLD);
+        float cw = 300, cx = touchControls ? base : ui.W / 2 - cw / 2 - 60, cy = touchControls ? base : 250; ui.card(cx, cy, cw, 470, 0x2B343D, 26); ui.rect(cx + 24, cy + 24, cw - 48, 96, 0xBFE8CF, 1, 10); ui.text("Charge the card", cx + 38, cy + 32, 18, 0x2B4A3A); int v = atoi(typed.c_str()); ui.right(money(v), cx + cw - 38, cy + 60, 40, v == t.total ? 0x1D6B46 : 0x23382E, FONT_BOLD);
         const char* keys[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "Del", "0", "OK"}; for (int k = 0; k < 12; k++) if (ui.button(keys[k], cx + 26 + (k % 3) * 85.f, cy + 140 + (k / 3) * 78.f, 78, 64, k == 11 ? GREEN : k == 9 ? CORAL : 0xEFE3CB, true, 24)) { if (k == 9) { if (!typed.empty()) typed.pop_back(); } else if (k == 11) { send(C::TakePay, v); typed.clear(); } else if (typed.size() < 7) typed += keys[k]; } prompt({{"Type", "The total, without the dot"}, {"Enter", "Charge"}});
     } else {
-        int due = t.given - t.total; float cw = 640, cx = ui.W / 2 - cw / 2 - 120, cy = 330; ui.card(cx, cy, cw, 420, 0x3B2C22, 16); ui.text("They paid", cx + 26, cy + 18, 18, 0xE8D3B0); ui.text(money(t.given), cx + 26, cy + 38, 30, 0xFFF6E3, FONT_BOLD); ui.text("Change due", cx + 220, cy + 18, 18, 0xE8D3B0); ui.text(money(due), cx + 220, cy + 38, 30, GOLD, FONT_BOLD); ui.text("In your hand", cx + 420, cy + 18, 18, 0xE8D3B0); ui.text(money(cash), cx + 420, cy + 38, 30, cash == due ? 0x9BE3B9 : cash > due ? 0xFFB59C : 0xFFF6E3, FONT_BOLD);
+        int due = t.given - t.total; float cw = 640, cx = touchControls ? base : ui.W / 2 - cw / 2 - 120, cy = touchControls ? base : 330; ui.card(cx, cy, cw, 420, 0x3B2C22, 16); ui.text("They paid", cx + 26, cy + 18, 18, 0xE8D3B0); ui.text(money(t.given), cx + 26, cy + 38, 30, 0xFFF6E3, FONT_BOLD); ui.text("Change due", cx + 220, cy + 18, 18, 0xE8D3B0); ui.text(money(due), cx + 220, cy + 38, 30, GOLD, FONT_BOLD); ui.text("In your hand", cx + 420, cy + 18, 18, 0xE8D3B0); ui.text(money(cash), cx + 420, cy + 38, 30, cash == due ? 0x9BE3B9 : cash > due ? 0xFFB59C : 0xFFF6E3, FONT_BOLD);
         const int notes[] = {5000, 2000, 1000, 500, 100}, coins[] = {50, 25, 10, 5, 1}; const uint32_t nc[] = {0xD98A6A, 0x7FB48C, 0x8EA8CF, 0xC9A1C4, 0xBFB98A};
         for (int k = 0; k < 5; k++) { float bx = cx + 24 + k * 120.f; ui.rect(bx - 4, cy + 92, 114, 122, 0x2A1E16, 1, 8); if (ui.button("$" + std::to_string(notes[k] / 100), bx + 6, cy + 100, 94, 104, nc[k], true, 28)) { cash += notes[k]; if (sound) audio::play(Snd::Take, .6f); } ui.rect(bx - 4, cy + 222, 114, 98, 0x2A1E16, 1, 8); float d = 62 - float(k) * 4; bool o = ui.over(bx + 53 - d / 2, cy + 271 - d / 2, d, d); ui.rect(bx + 53 - d / 2, cy + 274 - d / 2, d, d, 0x7D6338, 1, d / 2); ui.rect(bx + 53 - d / 2, cy + 271 - d / 2, d, d, o ? 0xFFE6A6 : k < 3 ? 0xD9DDE0 : 0xE0A46A, 1, d / 2); ui.center(std::to_string(coins[k]) + "c", bx + 53, cy + 260, 19, INK, FONT_BOLD); if (o && input.mpressed[0]) { ui.clicked = true; cash += coins[k]; if (sound) audio::play(Snd::Take, .5f, 0, 1.4f); } }
         if (ui.button("Start over", cx + 24, cy + 348, 150, 48, 0x7A6656)) cash = 0; if (ui.button("Exact", cx + 190, cy + 348, 130, 48, 0x7A6656)) cash = due; if (ui.button("Hand over change", cx + cw - 264, cy + 348, 240, 48, cash >= due ? GREEN : 0x7A6656, cash >= due)) send(C::TakePay, cash);
     }
+    ui.zoom(1);
 }
 
 // ---------------------------------------------------------------- panels
@@ -150,6 +182,8 @@ void Game::priceUi() {
     ui.rect(0, 0, ui.W, ui.H, 0x0F2233, .35f); const Product& p = PRODUCTS[size_t(priceProduct)]; int& pr = world.price[size_t(priceProduct)]; float w = 640, x = ui.W / 2 - w / 2, y = 230; ui.card(x, y, w, 420); ui.rect(x + 28, y + 28, 130, 130, SAND, 1, 12); ui.thumb(priceProduct, x + 33, y + 33, 120, 120); ui.text(p.brand, x + 180, y + 30, 20, MUTE); ui.wrap(p.name, x + 180, y + 54, w - 200, 30, INK, FONT_BOLD); ui.text("Costs you " + money(p.cost) + "   Going rate " + money(p.market), x + 180, y + 126, 18, MUTE);
     int v = pr; float bx = x + 28; for (int d : {-25, -5, -1}) { if (ui.button(std::to_string(d), bx, y + 190, 64, 54, 0xD8CCB2)) v += d; bx += 72; } ui.center(money(pr), x + w / 2, y + 196, 38, TEAL, FONT_BOLD); bx = x + w - 28 - 208; for (int d : {1, 5, 25}) { if (ui.button("+" + std::to_string(d), bx, y + 190, 64, 54, 0xD8CCB2)) v += d; bx += 72; }
     float r = float(pr) / p.market; const char* say = r > 1.35f ? "Most people will walk away" : r > 1.12f ? "Some will think twice" : r > 1.02f ? "A touch over the going rate" : r > .9f ? "Fair price" : "A bargain. People may take extra."; ui.center(say, x + w / 2, y + 266, 20, r > 1.35f ? CORAL : INK, FONT_BOLD); ui.center("You make " + money(pr - p.cost) + " each", x + w / 2, y + 294, 18, MUTE); if (ui.button("Going rate", x + 28, y + 344, 180, 48, GOLD)) v = p.market; if (ui.button("Done", x + w - 168, y + 344, 140, 48, TEAL)) closePanel();
+    // on a phone the clear-label button is a menu button here, since the X key is not on the screen
+    if (touchControls && target.kind == Target::Slot) if (const Furn* f = world.findFurn(target.id)) if (f->slots[size_t(target.slot)].count == 0 && ui.button("Clear label", x + w / 2 - 90, y + 344, 180, 48, 0x7A6656)) { send(C::ClearLabel, target.id, target.slot); closePanel(); }
     if (v != pr) { send(C::SetPrice, priceProduct, std::max(1, v)); }
 }
 void Game::summaryUi() {
@@ -161,7 +195,7 @@ void Game::summaryUi() {
 
 // ---------------------------------------------------------------- the office computer
 
-float Game::scrollArea(int id, float x, float y, float w, float h, float content) { float& s = scroll[id]; if (ui.over(x, y, w, h)) s -= input.wheel * 90; s = clampv(s, 0.f, std::max(0.f, content - h)); if (content > h) { float bh = h * h / content; ui.rect(x + w - 8, y + (h - bh) * s / (content - h), 6, bh, 0xB9AB8C, 1, 3); } ui.setClip(x, y, w, h); return s; }
+float Game::scrollArea(int id, float x, float y, float w, float h, float content) { float& s = scroll[id]; ui.pans.push_back({x, y, w, h}); if (ui.over(x, y, w, h)) s -= input.wheel * 90; s = clampv(s, 0.f, std::max(0.f, content - h)); if (content > h) { float bh = h * h / content; ui.rect(x + w - 8, y + (h - bh) * s / (content - h), 6, bh, 0xB9AB8C, 1, 3); } ui.setClip(x, y, w, h); return s; }
 
 void Game::computerUi() {
     ui.rect(0, 0, ui.W, ui.H, 0x0F2233, .45f); float w = std::min(1240.f, ui.W - 60), h = 760, x = (ui.W - w) / 2, y = 80; ui.card(x, y, w, h, PAPER, 18); ui.rect(x, y, 206, h, INK, 1, 18); ui.rect(x + 180, y, 26, h, INK); ui.text("Office", x + 28, y + 24, 36, 0xFFF3DC, FONT_SIGN); const char* n[] = {"Order stock", "Prices", "Fittings", "Licences", "Crew", "The shop", "Money"};

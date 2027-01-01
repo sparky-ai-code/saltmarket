@@ -1,5 +1,5 @@
-#version 330 core
 #define PALETTE 39
+#define DATA_W 1024  // data texture width, as in render.cpp
 // Defined for every input: old drivers return garbage where the language leaves the result open
 // (equal or reversed edges, a power of a slightly negative number).
 float ramp(float a, float b, float x) { float d = b - a; if (abs(d) < 1e-6) d = d < 0. ? -1e-6 : 1e-6; float t = clamp((x - a) / d, 0., 1.); return t * t * (3. - 2. * t); }

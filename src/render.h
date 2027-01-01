@@ -63,16 +63,16 @@ class Renderer {
 
   private:
     struct Mesh { uint32_t first = 0, count = 0, base = 0; vec3 lo, hi; };
-    struct Command { uint32_t count, instances, first, base, firstId; };
+    struct Command { uint32_t count, instances, first, firstId; };
     struct Batch { size_t from = 0, to = 0; };  // a run of draws that share one view
     std::vector<Command> cmds; std::vector<uint32_t> ids;
     std::vector<Mesh> meshes; std::map<std::string, int> names;
     size_t staticMeshes = 0; uint32_t staticV = 0, staticI = 0, dynV = 0, dynI = 0;
-    uint32_t vao = 0, vbo = 0, ibo = 0, instBuf = 0, boneBuf = 0, idBuf = 0, instTex = 0, boneTex = 0, idTex = 0;
+    uint32_t vao = 0, vbo = 0, ibo = 0, instTex = 0, boneTex = 0, idTex = 0;
     uint32_t textVao = 0, textVbo = 0, uiVao = 0, uiVbo = 0, emptyVao = 0;
     uint32_t labels = 0, fontTex = 0, thumbTex = 0, thumbFbo = 0, thumbDepth = 0;
-    uint32_t sunTex = 0, topTex = 0, sunFbo[2] = {}, topFbo = 0, hdrFormat = 0x8C3A;  // R11F_G11F_B10F
-    int maxSamples = 1, maxTexels = 65536, reports = 0;
+    uint32_t sunTex = 0, topTex = 0, sunFbo[2] = {}, topFbo = 0, hdrFormat = 0x8C3A;  // R11F_G11F_B10F, then RGBA16F, then RGBA8
+    int maxSamples = 1, reports = 0;
     uint32_t msFbo = 0, msCol = 0, msDepth = 0, hdrFbo = 0, hdrCol = 0, hdrDepth = 0, maskFbo = 0, maskTex = 0, aoFbo[2] = {}, aoTex[2] = {}, bloomFbo[6] = {}, bloomTex[6] = {};
     uint32_t pWorld = 0, pDepth = 0, pMask = 0, pSky = 0, pAo = 0, pBlur = 0, pBloom = 0, pPost = 0, pText = 0, pUi = 0, pThumb = 0;
     uint32_t query = 0; bool queryBusy = false;

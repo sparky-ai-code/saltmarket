@@ -7,6 +7,8 @@
 
 constexpr int SHADOW = 2048, TOP = 1024, THUMB = 192, THUMBS = 96, ATLAS = 1024, EM = 44, SPREAD = 6;
 constexpr int INST_UNIT = 8;  // texture units 8 to 10 hold instances, bones and the visible list
+constexpr int DATA_W = 1024;  // data textures are this many texels wide, as DATA_W in common.glsl
+constexpr size_t TEXEL_CAP = 65536;  // the most texels of instance data one frame sends
 constexpr uint32_t DYN_V = 60000, DYN_I = 120000;
 
 vec3 linear(uint32_t c) { auto f = [](uint32_t v) { return std::pow((v & 255) / 255.f, 2.2f); }; return {f(c >> 16), f(c >> 8), f(c)}; }
@@ -42,9 +44,15 @@ static uint32_t compile(uint32_t type, const std::string& src, const std::string
     if (!ok) { char log[4096]; glGetShaderInfoLog(s, sizeof log, nullptr, log); platform::fatal("Shader " + name + "\n" + log); }
     return s;
 }
+// Desktop shaders are 3.3 core; phones are ES 3.0, which needs a version line and default precisions.
+#ifdef SM_GLES
+static const char* HEADER = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler2DArray;\nprecision highp sampler2DShadow;\nprecision highp sampler2DArrayShadow;\nprecision highp usampler2D;\n";
+#else
+static const char* HEADER = "#version 330 core\n";
+#endif
 static uint32_t program(const char* vert, const char* frag, bool lighting, const char* define = "") {
     auto rd = [](const std::string& n) { std::string s = platform::readFile(platform::assetPath("shaders/" + n)); if (s.empty()) platform::fatal("Missing shader: " + n); return s; };
-    std::string head = rd("common.glsl") + define, light = lighting ? rd("lighting.glsl") : "";
+    std::string head = std::string(HEADER) + rd("common.glsl") + define, light = lighting ? rd("lighting.glsl") : "";
     uint32_t v = compile(GL_VERTEX_SHADER, head + rd(vert), vert), f = compile(GL_FRAGMENT_SHADER, head + light + rd(frag), frag), p = glCreateProgram();
     glAttachShader(p, v); glAttachShader(p, f); glLinkProgram(p); glDeleteShader(v); glDeleteShader(f);
     int ok; glGetProgramiv(p, GL_LINK_STATUS, &ok);
@@ -64,19 +72,26 @@ static uint32_t texture2D(int w, int h, uint32_t fmt, uint32_t base, uint32_t ty
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, int(filter)); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, int(filter)); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     return t;
 }
+static void noColour() { GLenum none = GL_NONE; glDrawBuffers(1, &none); glReadBuffer(GL_NONE); }
 static uint32_t target(uint32_t color, uint32_t depth) {
     uint32_t f; glGenFramebuffers(1, &f); glBindFramebuffer(GL_FRAMEBUFFER, f);
-    if (color) glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0); else { glDrawBuffer(GL_NONE); glReadBuffer(GL_NONE); }
+    if (color) glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0); else noColour();
     if (depth) glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depth, 0);
     return f;
 }
-
 static bool whole() { return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE; }
+static uint32_t baseOf(uint32_t fmt) { return fmt == GL_RGBA8 || fmt == GL_RGBA16F ? GL_RGBA : GL_RGB; }
+static uint32_t typeOf(uint32_t fmt) { return fmt == GL_RGBA8 ? GL_UNSIGNED_BYTE : GL_FLOAT; }
+static uint32_t renderbuffer(uint32_t fmt, int w, int h, int samples) {
+    uint32_t r; glGenRenderbuffers(1, &r); glBindRenderbuffer(GL_RENDERBUFFER, r);
+    if (samples > 1) glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, fmt, w, h); else glRenderbufferStorage(GL_RENDERBUFFER, fmt, w, h);
+    return r;
+}
 
 bool Renderer::init() {
-    int most = 0; glGetIntegerv(GL_MAX_SAMPLES, &most); int texels = 0; glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &texels); maxSamples = most; maxTexels = std::max(65536, texels);
-    platform::log("samples " + std::to_string(most) + ", buffer texels " + std::to_string(texels));
-    // models
+    int most = 0; glGetIntegerv(GL_MAX_SAMPLES, &most); maxSamples = most;
+    platform::log("samples " + std::to_string(most));
+    // models. Indices are stored already offset by each mesh's first vertex, so no draw needs a base vertex.
     std::string raw = platform::readFile(platform::assetPath("models.bin"));
     if (raw.size() < 12 || raw.compare(0, 4, "SMK1")) platform::fatal("assets/models.bin is missing or damaged");
     const char* p = raw.data() + 8; uint32_t n; memcpy(&n, p, 4); p += 4;
@@ -86,13 +101,15 @@ bool Renderer::init() {
         char name[33] = {}; uint32_t vc, ic; memcpy(name, p, 32); memcpy(&vc, p + 32, 4); memcpy(&ic, p + 36, 4); p += 40;
         if (p + size_t(vc) * 48 + size_t(ic) * 4 > raw.data() + raw.size()) platform::fatal("assets/models.bin is cut short");
         Mesh m; m.base = uint32_t(v.size()); m.first = uint32_t(idx.size()); m.count = ic; m.lo = {1e9f, 1e9f, 1e9f}; m.hi = {-1e9f, -1e9f, -1e9f};
-        v.resize(v.size() + vc); memcpy(&v[m.base], p, size_t(vc) * 48); p += size_t(vc) * 48; idx.resize(idx.size() + ic); memcpy(&idx[m.first], p, size_t(ic) * 4); p += size_t(ic) * 4;
+        v.resize(v.size() + vc); memcpy(&v[m.base], p, size_t(vc) * 48); p += size_t(vc) * 48;
+        idx.resize(idx.size() + ic); memcpy(&idx[m.first], p, size_t(ic) * 4); p += size_t(ic) * 4;
+        for (uint32_t q = m.first; q < m.first + ic; q++) idx[q] += m.base;
         for (uint32_t q = m.base; q < v.size(); q++) { auto& a = v[q].p; m.lo = {std::min(m.lo.x, a[0]), std::min(m.lo.y, a[1]), std::min(m.lo.z, a[2])}; m.hi = {std::max(m.hi.x, a[0]), std::max(m.hi.y, a[1]), std::max(m.hi.z, a[2])}; }
         names[name] = int(meshes.size()); meshes.push_back(m);
     }
     staticMeshes = meshes.size(); staticV = uint32_t(v.size()); staticI = uint32_t(idx.size());
     glGenVertexArrays(1, &vao); glBindVertexArray(vao);
-    uint32_t b[5]; glGenBuffers(5, b); vbo = b[0]; ibo = b[1]; instBuf = b[2]; boneBuf = b[3]; idBuf = b[4]; glGenTextures(1, &instTex); glGenTextures(1, &boneTex); glGenTextures(1, &idTex);
+    uint32_t b[2]; glGenBuffers(2, b); vbo = b[0]; ibo = b[1]; glGenTextures(1, &instTex); glGenTextures(1, &boneTex); glGenTextures(1, &idTex);
     glBindBuffer(GL_ARRAY_BUFFER, vbo); glBufferData(GL_ARRAY_BUFFER, int64_t(staticV + DYN_V) * 48, nullptr, GL_STATIC_DRAW); glBufferSubData(GL_ARRAY_BUFFER, 0, int64_t(staticV) * 48, v.data());
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo); glBufferData(GL_ELEMENT_ARRAY_BUFFER, int64_t(staticI + DYN_I) * 4, nullptr, GL_STATIC_DRAW); glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, int64_t(staticI) * 4, idx.data());
     auto at = [](uint32_t i, int c, uint32_t t, bool norm, size_t off) { glEnableVertexAttribArray(i); glVertexAttribPointer(i, c, t, norm, 48, reinterpret_cast<void*>(off)); };
@@ -105,18 +122,27 @@ bool Renderer::init() {
     glGenTextures(1, &labels); glBindTexture(GL_TEXTURE_2D_ARRAY, labels); glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 512, 512, 40, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr); glPixelStorei(GL_UNPACK_ROW_LENGTH, w);
     for (int k = 0; k < 40; k++) glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, k, 512, 512, 1, GL_RGBA, GL_UNSIGNED_BYTE, &px[(size_t(k / 8) * 512 * size_t(w) + size_t(k % 8) * 512) * 4]);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0); glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); { for (int e = 0; e < 16 && glGetError(); e++) {} float most = 1; glGetFloatv(0x84FF, &most); if (!glGetError() && most > 1) glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE, std::min(8.f, most)); }
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+#ifndef SM_GLES
+    { for (int e = 0; e < 16 && glGetError(); e++) {} float most = 1; glGetFloatv(0x84FF, &most); if (!glGetError() && most > 1) glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE, std::min(8.f, most)); }
+#endif
 
     buildFonts();
     pWorld = program("world.vert", "world.frag", true); pDepth = program("world.vert", "depth.frag", false, "\n#define DEPTH_ONLY\n"); pMask = program("world.vert", "mask.frag", false, "\n#define DEPTH_ONLY\n");
     pSky = program("full.vert", "sky.frag", true); pAo = program("full.vert", "ssao.frag", false); pBlur = program("full.vert", "blur.frag", false); pBloom = program("full.vert", "bloom.frag", false); pPost = program("full.vert", "post.frag", false);
     pText = program("text3d.vert", "text3d.frag", true); pUi = program("ui.vert", "ui.frag", false); pThumb = program("world.vert", "thumb.frag", false);
 
-    // shadow maps
-    auto shadowTex = [](uint32_t tgt, int s) { uint32_t t; glGenTextures(1, &t); glBindTexture(tgt, t); if (tgt == GL_TEXTURE_2D_ARRAY) glTexImage3D(tgt, 0, GL_DEPTH_COMPONENT24, s, s, 2, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr); else glTexImage2D(tgt, 0, GL_DEPTH_COMPONENT24, s, s, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
-        for (uint32_t f : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) glTexParameteri(tgt, f, GL_LINEAR); const float one[] = {1, 1, 1, 1}; glTexParameterfv(tgt, GL_TEXTURE_BORDER_COLOR, one); glTexParameteri(tgt, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER); glTexParameteri(tgt, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER); glTexParameteri(tgt, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE); return t; };
+    // shadow maps. Outside the map the shaders answer "lit", so phones need no border colour.
+    auto shadowTex = [](uint32_t tgt, int s) { uint32_t t; glGenTextures(1, &t); glBindTexture(tgt, t); if (tgt == GL_TEXTURE_2D_ARRAY) glTexImage3D(tgt, 0, GL_DEPTH_COMPONENT24, s, s, 2, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr); else glTexImage2D(tgt, 0, GL_DEPTH_COMPONENT24, s, s, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+        for (uint32_t f : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) glTexParameteri(tgt, f, GL_LINEAR);
+#ifndef SM_GLES
+        const float one[] = {1, 1, 1, 1}; glTexParameterfv(tgt, GL_TEXTURE_BORDER_COLOR, one); glTexParameteri(tgt, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER); glTexParameteri(tgt, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+#else
+        glTexParameteri(tgt, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(tgt, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+#endif
+        glTexParameteri(tgt, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE); return t; };
     sunTex = shadowTex(GL_TEXTURE_2D_ARRAY, SHADOW); topTex = shadowTex(GL_TEXTURE_2D, TOP);
-    for (int k = 0; k < 2; k++) { glGenFramebuffers(1, &sunFbo[k]); glBindFramebuffer(GL_FRAMEBUFFER, sunFbo[k]); glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, sunTex, 0, k); glDrawBuffer(GL_NONE); glReadBuffer(GL_NONE); if (!whole()) platform::fatal("The graphics driver rejected the shadow maps"); }
+    for (int k = 0; k < 2; k++) { glGenFramebuffers(1, &sunFbo[k]); glBindFramebuffer(GL_FRAMEBUFFER, sunFbo[k]); glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, sunTex, 0, k); noColour(); if (!whole()) platform::fatal("The graphics driver rejected the shadow maps"); }
     topFbo = target(0, topTex); if (!whole()) platform::fatal("The graphics driver rejected the ceiling shadow map");
 
     glGenTextures(1, &thumbTex); glBindTexture(GL_TEXTURE_2D_ARRAY, thumbTex); glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, THUMB, THUMB, THUMBS, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
@@ -138,7 +164,9 @@ int Renderer::addDynamic(const MeshData& d) {
     if (dynV + d.v.size() > DYN_V || dynI + d.i.size() > DYN_I) platform::fatal("Too much shop geometry");
     Mesh m; m.base = staticV + dynV; m.first = staticI + dynI; m.count = uint32_t(d.i.size()); m.lo = {1e9f, 1e9f, 1e9f}; m.hi = {-1e9f, -1e9f, -1e9f};
     for (auto& v : d.v) { m.lo = {std::min(m.lo.x, v.p[0]), std::min(m.lo.y, v.p[1]), std::min(m.lo.z, v.p[2])}; m.hi = {std::max(m.hi.x, v.p[0]), std::max(m.hi.y, v.p[1]), std::max(m.hi.z, v.p[2])}; }
-    glBindVertexArray(vao); glBindBuffer(GL_ARRAY_BUFFER, vbo); glBufferSubData(GL_ARRAY_BUFFER, int64_t(m.base) * 48, int64_t(d.v.size()) * 48, d.v.data()); glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, int64_t(m.first) * 4, int64_t(d.i.size()) * 4, d.i.data());
+    std::vector<uint32_t> idx(d.i); for (auto& k : idx) k += m.base;
+    glBindVertexArray(vao); glBindBuffer(GL_ARRAY_BUFFER, vbo); glBufferSubData(GL_ARRAY_BUFFER, int64_t(m.base) * 48, int64_t(d.v.size()) * 48, d.v.data());
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo); glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, int64_t(m.first) * 4, int64_t(idx.size()) * 4, idx.data());
     dynV += uint32_t(d.v.size()); dynI += uint32_t(d.i.size()); meshes.push_back(m);
     return int(meshes.size()) - 1;
 }
@@ -181,29 +209,31 @@ void Renderer::buildTargets(int w, int h) {
     int W = std::max(64, int(w * quality.scale)), H = std::max(64, int(h * quality.scale));
     if (W == rw && H == rh && quality.msaa == builtMsaa) return;
     auto kill = [](uint32_t& t) { if (t) glDeleteTextures(1, &t); t = 0; }; auto killF = [](uint32_t& f) { if (f) glDeleteFramebuffers(1, &f); f = 0; };
-    for (auto* t : {&msCol, &msDepth, &hdrCol, &hdrDepth, &maskTex, &aoTex[0], &aoTex[1]}) kill(*t);
+    auto killR = [](uint32_t& r) { if (r) glDeleteRenderbuffers(1, &r); r = 0; };
+    for (auto* t : {&hdrCol, &hdrDepth, &maskTex, &aoTex[0], &aoTex[1]}) kill(*t);
+    killR(msCol); killR(msDepth);
     for (auto& t : bloomTex) kill(t);
     for (auto* f : {&msFbo, &hdrFbo, &maskFbo, &aoFbo[0], &aoFbo[1]}) killF(*f);
     for (auto& f : bloomFbo) killF(f);
     rw = W; rh = H; builtMsaa = quality.msaa;
-    // compact colour first, then plain half floats, for drivers that cannot draw into the compact kind
+    // the first colour format the driver can draw into: R11F, then RGBA16F, then plain RGBA8
     for (;;) {
-        hdrCol = texture2D(W, H, hdrFormat, hdrFormat == GL_RGBA16F ? GL_RGBA : GL_RGB, GL_FLOAT, GL_LINEAR); hdrDepth = texture2D(W, H, GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_FLOAT, GL_NEAREST); hdrFbo = target(hdrCol, hdrDepth);
-        if (whole()) break; if (hdrFormat == GL_RGBA16F) platform::fatal("The graphics driver rejected the render targets");
-        kill(hdrCol); kill(hdrDepth); killF(hdrFbo); hdrFormat = GL_RGBA16F; platform::log("compact colour refused, using half floats");
+        hdrCol = texture2D(W, H, hdrFormat, baseOf(hdrFormat), typeOf(hdrFormat), GL_LINEAR); hdrDepth = texture2D(W, H, GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, GL_NEAREST); hdrFbo = target(hdrCol, hdrDepth);
+        if (whole()) break;
+        if (hdrFormat == GL_RGBA8) platform::fatal("The graphics driver rejected the render targets");
+        kill(hdrCol); kill(hdrDepth); killF(hdrFbo); hdrFormat = hdrFormat == 0x8C3A ? GL_RGBA16F : GL_RGBA8; platform::log("colour format refused, trying format " + std::to_string(hdrFormat));
     }
     if (int n = std::min(builtMsaa, maxSamples); n > 1) {
         for (int e = 0; e < 16 && glGetError(); e++) {}
-        glGenTextures(1, &msCol); glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msCol); glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, n, hdrFormat, W, H, GL_TRUE);
-        glGenTextures(1, &msDepth); glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msDepth); glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, n, GL_DEPTH_COMPONENT24, W, H, GL_TRUE);
-        glGenFramebuffers(1, &msFbo); glBindFramebuffer(GL_FRAMEBUFFER, msFbo); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D_MULTISAMPLE, msCol, 0); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D_MULTISAMPLE, msDepth, 0);
+        msCol = renderbuffer(hdrFormat, W, H, n); msDepth = renderbuffer(GL_DEPTH_COMPONENT24, W, H, n);
+        glGenFramebuffers(1, &msFbo); glBindFramebuffer(GL_FRAMEBUFFER, msFbo); glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, msCol); glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, msDepth);
         bool good = whole() && !glGetError();
         if (good) { glBindFramebuffer(GL_READ_FRAMEBUFFER, msFbo); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, hdrFbo); glBlitFramebuffer(0, 0, W, H, 0, 0, W, H, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST); good = !glGetError(); }
-        if (!good) { killF(msFbo); kill(msCol); kill(msDepth); maxSamples = 1; platform::log("edge smoothing refused, drawing without it"); }
+        if (!good) { killF(msFbo); killR(msCol); killR(msDepth); maxSamples = 1; platform::log("edge smoothing refused, drawing without it"); }
     }
     maskTex = texture2D(W, H, GL_R8, GL_RED, GL_UNSIGNED_BYTE, GL_LINEAR); maskFbo = target(maskTex, hdrDepth);
     for (int k = 0; k < 2; k++) { aoTex[k] = texture2D(W / 2, H / 2, GL_R8, GL_RED, GL_UNSIGNED_BYTE, GL_LINEAR); aoFbo[k] = target(aoTex[k], 0); }
-    for (int k = 0; k < 6; k++) { bloomTex[k] = texture2D(std::max(1, W >> (k + 1)), std::max(1, H >> (k + 1)), hdrFormat, hdrFormat == GL_RGBA16F ? GL_RGBA : GL_RGB, GL_FLOAT, GL_LINEAR); bloomFbo[k] = target(bloomTex[k], 0); }
+    for (int k = 0; k < 6; k++) { bloomTex[k] = texture2D(std::max(1, W >> (k + 1)), std::max(1, H >> (k + 1)), hdrFormat, baseOf(hdrFormat), typeOf(hdrFormat), GL_LINEAR); bloomFbo[k] = target(bloomTex[k], 0); }
     platform::log("drawing at " + std::to_string(W) + "x" + std::to_string(H) + (msFbo ? ", smoothed" : ""));
 }
 
@@ -230,23 +260,31 @@ Renderer::Batch Renderer::cull(const std::vector<Inst>& insts, const std::vector
     std::sort(vis.begin(), vis.end()); int last = -1;
     for (auto& [m, k] : vis) {
         const Mesh& q = meshes[size_t(m)];
-        if (m != last) { cmds.push_back({q.count, 0, q.first, q.base, uint32_t(ids.size())}); last = m; }
+        if (m != last) { cmds.push_back({q.count, 0, q.first, uint32_t(ids.size())}); last = m; }
         cmds.back().instances++; ids.push_back(k); tris += q.count / 3;
     }
     drawn += int(vis.size()); b.to = cmds.size();
     return b;
 }
+
+// Instances, bones and the visible list are read with texelFetch from plain 2D textures, which every GLES 3.0 driver has.
+static void dataTexture(uint32_t tex, int unit, uint32_t internal, uint32_t base, uint32_t type, const void* src, size_t bytes, size_t texel) {
+    static std::vector<uint8_t> scratch;
+    size_t rows = std::max<size_t>(1, (bytes / texel + DATA_W - 1) / DATA_W);
+    scratch.assign(rows * DATA_W * texel, 0); if (bytes) memcpy(scratch.data(), src, bytes);
+    glActiveTexture(GL_TEXTURE0 + uint32_t(unit)); glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, int(internal), DATA_W, int(rows), 0, base, type, scratch.data());
+}
 void Renderer::send(const std::vector<Inst>& insts, const std::vector<vec4>& bones) {
-    static const Inst noInst{}; static const vec4 noBone{}; static const uint32_t noId = 0;
-    auto put = [](int unit, uint32_t buf, uint32_t tex, uint32_t fmt, const void* data, size_t bytes) { glBindBuffer(GL_TEXTURE_BUFFER, buf); glBufferData(GL_TEXTURE_BUFFER, int64_t(bytes), data, GL_STREAM_DRAW); bind(unit, GL_TEXTURE_BUFFER, tex); glTexBuffer(GL_TEXTURE_BUFFER, fmt, buf); };
-    put(INST_UNIT, instBuf, instTex, GL_RGBA32F, insts.empty() ? &noInst : insts.data(), std::max<size_t>(1, insts.size()) * sizeof(Inst));
-    put(INST_UNIT + 1, boneBuf, boneTex, GL_RGBA32F, bones.empty() ? &noBone : bones.data(), std::max<size_t>(1, bones.size()) * sizeof(vec4));
-    put(INST_UNIT + 2, idBuf, idTex, GL_R32UI, ids.empty() ? &noId : ids.data(), std::max<size_t>(1, ids.size()) * 4);
+    dataTexture(instTex, INST_UNIT, GL_RGBA32F, GL_RGBA, GL_FLOAT, insts.data(), insts.size() * sizeof(Inst), 16);
+    dataTexture(boneTex, INST_UNIT + 1, GL_RGBA32F, GL_RGBA, GL_FLOAT, bones.data(), bones.size() * sizeof(vec4), 16);
+    dataTexture(idTex, INST_UNIT + 2, GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, ids.data(), ids.size() * 4, 4);
     glActiveTexture(GL_TEXTURE0);
 }
 void Renderer::run(uint32_t p, Batch b) {
     glBindVertexArray(vao); int at = glGetUniformLocation(p, "uFirst");
-    for (size_t k = b.from; k < b.to; k++) { const Command& c = cmds[k]; glUniform1i(at, int(c.firstId)); glDrawElementsInstancedBaseVertex(GL_TRIANGLES, int(c.count), GL_UNSIGNED_INT, reinterpret_cast<void*>(size_t(c.first) * 4), int(c.instances), int(c.base)); }
+    for (size_t k = b.from; k < b.to; k++) { const Command& c = cmds[k]; glUniform1i(at, int(c.firstId)); glDrawElementsInstanced(GL_TRIANGLES, int(c.count), GL_UNSIGNED_INT, reinterpret_cast<void*>(size_t(c.first) * 4), int(c.instances)); }
 }
 
 void Renderer::lightUniforms(uint32_t p, const Lighting& l, const Camera& c, float t) {
@@ -276,11 +314,15 @@ void Renderer::text3d(const std::string& s, const mat4& m, float size, uint32_t 
 
 void Renderer::frame(DrawList& L, const Camera& cam, const Lighting& light, float time) {
     drawn = 0; tris = 0;
+#ifndef SM_GLES
     if (queryBusy) { uint64_t done = 0, ns = 0; glGetQueryObjectui64v(query, GL_QUERY_RESULT_AVAILABLE, &done); if (done) { glGetQueryObjectui64v(query, GL_QUERY_RESULT, &ns); gpuMs = gpuMs ? gpuMs * .9 + double(ns) * 1e-7 : double(ns) * 1e-6; queryBusy = false; } }
     bool timing = !queryBusy; if (timing) glBeginQuery(GL_TIME_ELAPSED, query);
+#else
+    bool timing = false;  // phones time the frame on the CPU instead, in the game loop
+#endif
 
     std::vector<Inst> insts; std::vector<int> mesh; size_t cast = L.opaque.size(), cut[5] = {}; int part = 0;
-    size_t others = cast + L.glass.size() + L.marked.size() + L.ghost.size(), room = size_t(maxTexels) / 5;  // the oldest drivers cap the list; far-off goods would go first
+    size_t others = cast + L.glass.size() + L.marked.size() + L.ghost.size(), room = TEXEL_CAP / 5;  // the oldest drivers cap the list; far-off goods would go first
     if (others + L.small.size() > room) { std::sort(L.small.begin(), L.small.end(), [&](const DrawItem& a, const DrawItem& b) { auto d = [&](const DrawItem& i) { return std::hypot(i.inst.m[3] - cam.pos.x, i.inst.m[11] - cam.pos.z); }; return d(a) < d(b); }); L.small.resize(room > others ? room - others : 0); }
     L.opaque.insert(L.opaque.end(), L.small.begin(), L.small.end());
     for (auto* v : {&L.opaque, &L.glass, &L.marked, &L.ghost}) { for (auto& d : *v) { insts.push_back(d.inst); mesh.push_back(d.mesh); } cut[++part] = insts.size(); }
@@ -303,7 +345,11 @@ void Renderer::frame(DrawList& L, const Camera& cam, const Lighting& light, floa
     Batch bBig = cull(insts, mesh, 0, cast, vp), bSolid = cull(insts, mesh, 0, cut[1], vp), bGlass = cull(insts, mesh, cut[1], cut[2], vp), bMark = cull(insts, mesh, cut[2], cut[3], vp), bGhost = cull(insts, mesh, cut[3], cut[4], vp);
     send(insts, L.bones);
 
-    int stamp = 0; auto mark = [&] { if (profile) glQueryCounter(stamps[stamp++], GL_TIMESTAMP); }; mark();
+    int stamp = 0; auto mark = [&] {
+#ifndef SM_GLES
+        if (profile) glQueryCounter(stamps[stamp++], GL_TIMESTAMP);
+#endif
+    }; mark();
     // shadows
     glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LESS); glDepthMask(GL_TRUE); glDisable(GL_BLEND); glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(1.6f, 3.f); glDisable(GL_CULL_FACE); glUseProgram(pDepth);
     for (int k = 0; k < 2; k++) if (doSun[k]) { glBindFramebuffer(GL_FRAMEBUFFER, sunFbo[k]); glViewport(0, 0, SHADOW, SHADOW); glClear(GL_DEPTH_BUFFER_BIT); um4(pDepth, "uVP", sunVP[k]); run(pDepth, bSun[k]); }
@@ -312,7 +358,7 @@ void Renderer::frame(DrawList& L, const Camera& cam, const Lighting& light, floa
 
     // colour
     glBindFramebuffer(GL_FRAMEBUFFER, msFbo ? msFbo : hdrFbo); glViewport(0, 0, rw, rh); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); glEnable(GL_CULL_FACE); glCullFace(GL_BACK);
-    
+
     // the big things go in depth-only first, so nothing hidden behind them is ever lit; set back a hair, since drivers may round the two passes differently
     if (prepass && !safe) { glColorMask(0, 0, 0, 0); glUseProgram(pDepth); um4(pDepth, "uVP", vp); glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(1.f, 2.f); run(pDepth, bBig); glDisable(GL_POLYGON_OFFSET_FILL); glColorMask(1, 1, 1, 1); glDepthFunc(GL_LEQUAL); } mark();
     lightUniforms(pWorld, light, cam, time); run(pWorld, bSolid); mark();
@@ -342,14 +388,17 @@ void Renderer::frame(DrawList& L, const Camera& cam, const Lighting& light, floa
     glDisable(GL_BLEND);
     glUseProgram(pPost); u1i(pPost, "uTex", 0); u1i(pPost, "uAo", 1); u1i(pPost, "uBloom", 2); u1i(pPost, "uMask", 3); u1f(pPost, "uExposure", light.exposure); u1f(pPost, "uFade", light.fade); u1f(pPost, "uSat", light.sat); u2f(pPost, "uPx", 1.f / winW, 1.f / winH);
     bind(0, GL_TEXTURE_2D, hdrCol); bind(1, GL_TEXTURE_2D, aoTex[0]); bind(2, GL_TEXTURE_2D, bloomTex[0]); bind(3, GL_TEXTURE_2D, maskTex); pass(0, winW, winH); mark();
+#ifndef SM_GLES
     if (profile) { for (int k = 0; k < stamp - 1; k++) { uint64_t t[2]; glGetQueryObjectui64v(stamps[k], GL_QUERY_RESULT, &t[0]); glGetQueryObjectui64v(stamps[k + 1], GL_QUERY_RESULT, &t[1]); passMs[k] = passMs[k] * .9 + double(t[1] - t[0]) * 1e-7; } }
     if (timing) { glEndQuery(GL_TIME_ELAPSED); queryBusy = true; }
+#endif
+    (void)timing;
     if (reports < 8) for (uint32_t e; reports < 8 && (e = glGetError()); reports++) platform::log("OpenGL error " + std::to_string(e) + " while drawing");
 }
 
 void Renderer::renderThumb(int slot, const std::vector<DrawItem>& items, vec3 lo, vec3 hi, float yaw, float pitch, const std::vector<vec4>& bones) {
     if (slot < 0 || slot >= THUMBS) return;
-    constexpr int S = THUMB * 3; uint32_t col = texture2D(S, S, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR), dep = texture2D(S, S, GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_FLOAT, GL_NEAREST), fbo = target(col, dep);
+    constexpr int S = THUMB * 3; uint32_t col = texture2D(S, S, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR), dep = texture2D(S, S, GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, GL_NEAREST), fbo = target(col, dep);
     std::vector<Inst> in; std::vector<int> me; for (auto& d : items) { in.push_back(d.inst); me.push_back(d.mesh); }
     vec3 mid = (lo + hi) * .5f, d = lookDir(yaw, pitch); mat4 v = lookAt(mid - d * 20, d, {0, 1, 0}); float ex = 0, ey = 0;
     for (int k = 0; k < 8; k++) { vec3 q = xform(v, {k & 1 ? lo.x : hi.x, k & 2 ? lo.y : hi.y, k & 4 ? lo.z : hi.z}); ex = std::max(ex, std::fabs(q.x)); ey = std::max(ey, std::fabs(q.y)); }
