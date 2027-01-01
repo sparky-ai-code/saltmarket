@@ -24,7 +24,10 @@ unzip -q -o "$APK" 'lib/armeabi-v7a/*' -d "$WORK"
 LIB="$WORK/lib/armeabi-v7a/libsaltmarket.so"
 "$NM" -D --undefined-only "$LIB" | awk '$1=="U"{print $NF}' | sed 's/@.*//' | sort -u > "$WORK/needed.txt"
 : > "$WORK/provided.txt"
-for lib in "$STUBS"/*.so; do "$NM" -D --defined-only "$lib" | awk '{print $NF}' | sed 's/@.*//' >> "$WORK/provided.txt"; done
+for name in libc.so libm.so libdl.so liblog.so libandroid.so libEGL.so libGLESv3.so libjnigraphics.so libOpenSLES.so; do
+    lib="$STUBS/$name"; [ -f "$lib" ] || { echo "missing API 21 stub $name"; exit 1; }
+    "$NM" -D --defined-only "$lib" | awk '{print $NF}' | sed 's/@.*//' >> "$WORK/provided.txt"
+done
 if unzip -l "$APK" | grep -q 'lib/armeabi-v7a/libc++_shared.so'; then
     unzip -q -o "$APK" 'lib/armeabi-v7a/libc++_shared.so' -d "$WORK"
     "$NM" -D --defined-only "$WORK/lib/armeabi-v7a/libc++_shared.so" | awk '{print $NF}' | sed 's/@.*//' >> "$WORK/provided.txt"
