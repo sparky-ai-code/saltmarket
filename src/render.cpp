@@ -78,8 +78,8 @@ static void u4f(uint32_t p, const char* n, vec4 v) { glUniform4f(glGetUniformLoc
 static void um4(uint32_t p, const char* n, const mat4& m, int count = 1) { glUniformMatrix4fv(glGetUniformLocation(p, n), count, GL_FALSE, m.m); }
 void gfx::bind(int unit, uint32_t target, uint32_t tex) { glActiveTexture(GL_TEXTURE0 + uint32_t(unit)); glBindTexture(target, tex); }
 uint32_t gfx::texture2D(int w, int h, uint32_t fmt, uint32_t base, uint32_t type, uint32_t filter) {
-    uint32_t t; glGenTextures(1, &t); platform::log("DIAG t1 " + std::to_string(glGetError())); glBindTexture(GL_TEXTURE_2D, t); platform::log("DIAG t2 " + std::to_string(glGetError())); glTexImage2D(GL_TEXTURE_2D, 0, int(fmt), w, h, 0, base, type, nullptr); platform::log("DIAG t3 fmt " + std::to_string(fmt) + " " + std::to_string(w) + "x" + std::to_string(h) + " err " + std::to_string(glGetError()));
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, int(filter)); platform::log("DIAG t4 " + std::to_string(glGetError())); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, int(filter)); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); platform::log("DIAG t5 " + std::to_string(glGetError()));
+    uint32_t t; glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D, t); glTexImage2D(GL_TEXTURE_2D, 0, int(fmt), w, h, 0, base, type, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, int(filter)); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, int(filter)); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     return t;
 }
 static void noColour() { GLenum none = GL_NONE; glDrawBuffers(1, &none); glReadBuffer(GL_NONE); }
@@ -231,13 +231,11 @@ void Renderer::buildFonts() {
         }
         platform::closeFont(face);
     }
-    platform::log("DIAG start err " + std::to_string(glGetError()));
-    fontTex = texture2D(ATLAS, ATLAS, GL_R8, GL_RED, GL_UNSIGNED_BYTE, GL_LINEAR); platform::log("DIAG a err " + std::to_string(glGetError()));
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1); platform::log("DIAG b err " + std::to_string(glGetError()));
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, ATLAS, ATLAS, 0, GL_RED, GL_UNSIGNED_BYTE, atlas.data()); platform::log("DIAG c err " + std::to_string(glGetError()));
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4); platform::log("DIAG d err " + std::to_string(glGetError()));
-    glGenerateMipmap(GL_TEXTURE_2D); platform::log("DIAG e err " + std::to_string(glGetError()));
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); platform::log("DIAG f err " + std::to_string(glGetError()));
+    glGenTextures(1, &fontTex); glBindTexture(GL_TEXTURE_2D, fontTex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    // the atlas is made with its pixels in one call, not an empty allocation first (that call failed on the phone renderer's set-up)
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1); glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, ATLAS, ATLAS, 0, GL_RED, GL_UNSIGNED_BYTE, atlas.data()); glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glGenerateMipmap(GL_TEXTURE_2D); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
 }
 
 void Renderer::buildTargets(int w, int h) {
