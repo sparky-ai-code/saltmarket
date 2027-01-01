@@ -63,4 +63,5 @@ bool takeSuspend();             // the app went to the background: save now
 bool takeResume();              // the app came back
 unsigned contextGeneration();   // changes when the graphics context was made again, so every GL object must be rebuilt
 std::string launchMode();       // a start-up argument such as --selftest, given as an intent extra on Android
+std::string launchExtra(const std::string& key);  // another intent extra, used by the emulator test only
 }

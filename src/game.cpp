@@ -47,6 +47,7 @@ void Game::startSlot(int s, bool fresh) {
     if (fresh) world.newGame(); else if (!world.load(p)) { status = "That save could not be read"; return; } else { int on = 0; for (size_t k = 0; k < PRODUCTS.size(); k++) on += world.stockOnShelves(int(k)); bool sold = world.today.served > 0; done = {on > 0 || sold, on > 0 || sold, world.open || sold, sold, world.today.stock > 0}; }
     for (auto& pl : world.players) pl = {}; me().active = true; me().name = set.name; me().look = set.look; feet = {4, 0, -4.2f}; yaw = 0; pitch = 0; screen = Screen::Play; panel = world.dayOver ? Panel::Summary : Panel::None; place = {}; cart = {}; builtRev = ~0u; toasts.clear(); fade = 0; belts.clear(); smoothed.clear();
     if (fresh) { toast("Welcome to the quay. This shop is yours now."); saveNow(); }
+    if (touchControls) { std::string spot = platform::launchExtra("saltmarket.spot"); if (!spot.empty()) placeForTest(spot); }
 }
 bool Game::saveNow() { if (net.mode() == Net::Mode::Guest) return false; bool ok = world.save(platform::savePath("shop" + std::to_string(slot + 1) + ".sav")); if (!ok) toast("Could not write the save file", true); return ok; }
 void Game::send(const Cmd& c) { if (net.mode() == Net::Mode::Guest) net.send(c); else world.apply(myIndex(), c); }

@@ -206,3 +206,21 @@ std::string Game::buttonsLine() {
     for (auto& b : touchBtns) out += " " + underscored(b.name) + "@" + std::to_string(int(b.x)) + "," + std::to_string(int(b.y)) + "," + std::to_string(int(b.w)) + "," + std::to_string(int(b.h));
     return out;
 }
+
+// Debug only, for the emulator test: puts the player where a first-day step starts, so the test need not walk there.
+// "lift" stands two metres behind the first delivery box; "stock" holds that box in front of a shelf; "sign" stands by the window.
+void Game::placeForTest(const std::string& spot) {
+    Furn* shelf = nullptr; for (auto& f : world.furn) if (!shelf && f.kind == F_SHELF) shelf = &f;
+    Box* box = nullptr; for (auto& b : world.boxes) if (!box && b.at == BoxAt::Ground) box = &b;
+    if (spot == "lift" && box) {
+        feet = {box->pos.x, 0, box->pos.z - 1.2f};
+        lookAtPoint(box->pos + vec3{0, .2f, 0});
+    } else if (spot == "stock" && box && shelf) {
+        box->at = BoxAt::Player; box->holder = 1; me().box = box->id;
+        feet = shelf->toWorld({-.3f, 0, 1.3f});
+        lookAtPoint(shelf->toWorld(shelf->def().slots[0].pos + vec3{0, .15f, 0}));
+    } else if (spot == "sign") {
+        feet = {SIGN_POS.x, 0, 1.2f};
+        lookAtPoint(SIGN_POS);
+    }
+}
