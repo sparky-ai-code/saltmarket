@@ -26,7 +26,7 @@ int takeShots(Game& g, const std::string& dir, const std::string& only, int w, i
 }
 
 int bench(Game& g) {
-    platform::vsync(false); g.render.profile = true; const Renderer::Quality qs[] = {QUALITY[0], QUALITY[1], QUALITY[2]}; const char* names[] = {"fast", "good", "best"};
+    platform::vsync(false); g.render.profile = true; const Renderer::Quality* qs = g.render.lite ? PHONE_QUALITY : QUALITY; const char* names[] = {"fast", "good", "best"};
     for (int q = 0; q < 3; q++) for (int scene = 0; scene < 2; scene++) {
         g.world.newGame(); g.demo(g.world); g.world.players[0].active = true; g.screen = Screen::Play; g.panel = Panel::None; g.hud = true; g.input = {}; g.render.quality = qs[q]; g.feet = scene ? vec3{12, 0, -10.5f} : vec3{4, 0, 1.6f}; g.lookAtPoint(scene ? vec3{6, 2.1f, 0} : vec3{9, .9f, 8});
         for (int k = 0; k < 30; k++) { g.update(1 / 60.f); g.draw(1920, 1080); platform::swap(); } std::vector<double> t; for (int k = 0; k < 150; k++) { double a = platform::now(); g.update(1 / 60.f); g.draw(1920, 1080); platform::swap(); t.push_back((platform::now() - a) * 1000); }

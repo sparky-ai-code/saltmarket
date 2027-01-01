@@ -206,7 +206,9 @@ void notice(const std::string& message) { fatal(message); }
 float residentMb() { return 0; }
 float totalRamMb() { return 0; }
 bool takeLowMemory() { return false; }
-void frameDivisor(int) {}
+float refreshRate() { return 0; }
+double cpuTime() { return now(); }
+void trace(const std::string&) {}
 float uiDensity() { return 0; }
 void showKeyboard(bool) {}
 void wifiLock(bool) {}

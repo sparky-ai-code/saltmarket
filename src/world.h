@@ -126,7 +126,7 @@ class NavGrid {
   public:
     static constexpr float X0 = -8, Z0 = -6, S = .25f;
     static constexpr int W = 112, H = 84;
-    void clear() { blocked.fill(0); }
+    void clear() { blocked.fill(0); regions.clear(); }
     void block(const AABB& b, float inflate);
     bool free(float x, float z) const { int i = cell(x, z); return i >= 0 && !blocked[size_t(i)]; }
     bool path(vec3 from, vec3 to, std::vector<vec2>& out) const;  // false when unreachable
@@ -137,6 +137,12 @@ class NavGrid {
         return i < 0 || j < 0 || i >= W || j >= H ? -1 : j * W + i;
     }
     int nearestFree(float x, float z, int reach) const;
+    // Which connected stretch of free floor each cell belongs to, worked out on the first search after a change. Two cells
+    // in different stretches have no way between them, so that answer needs no search over the whole grid.
+    mutable std::vector<int16_t> regions;
+    void findRegions() const;
+    // kept between searches so that a search allocates nothing
+    mutable std::vector<float> cost; mutable std::vector<int> prev; mutable std::vector<std::pair<float, int>> open;
     bool sight(vec2 a, vec2 b) const;
 };
 
@@ -189,6 +195,7 @@ class World {
     const Expansion& area() const { return EXPANSIONS[expansion]; }
     int xpNeed() const { return int(60 * std::pow(float(level), 1.3f)); }
     bool canPlace(int kind, int gx, int gz, int rot, int ignoreId, const char** why = nullptr) const;
+    std::vector<AABB> walls() const;        // the fixed walls alone
     std::vector<AABB> solids() const;       // walls and furniture, for players and boxes
     AABB boxBounds(const Box& b) const;
     vec3 truckSlot(int i) const;          // where box i of the bed sits, in the truck's own space

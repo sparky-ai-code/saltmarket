@@ -33,7 +33,7 @@ ANativeActivity* act = nullptr;
 JavaVM* vm = nullptr;
 EGLDisplay display = EGL_NO_DISPLAY; EGLSurface surface = EGL_NO_SURFACE; EGLContext context = EGL_NO_CONTEXT;
 bool windowUp = false, paused = false, suspendPending = false, resumePending = false, lowMemory = false, lockHeld = false, noEs3 = false;
-unsigned generation = 0; int swapDivisor = 1;
+unsigned generation = 0;
 Input* input = nullptr;
 std::function<void(float*, int)> fillSound;
 jobject multicast = nullptr, charMap = nullptr;  // global references
@@ -63,7 +63,7 @@ bool makeContext(ANativeWindow* win) {
     if (context == EGL_NO_CONTEXT || !eglMakeCurrent(display, surface, surface, context)) { noEs3 = true; note("no OpenGL ES 3.0 context"); return false; }
     const char* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
     if (!version || strncmp(version, "OpenGL ES 3", 11) != 0) { noEs3 = true; note(std::string("driver is not ES 3.0: ") + (version ? version : "?")); return false; }
-    eglSwapInterval(display, swapDivisor);
+    eglSwapInterval(display, 1);
     platform::log(std::string("graphics ") + reinterpret_cast<const char*>(glGetString(GL_RENDERER)) + ", " + reinterpret_cast<const char*>(glGetString(GL_VENDOR)));
     platform::log(std::string("driver ") + version);
     return true;
@@ -74,6 +74,12 @@ void dropContext() {
     if (surface != EGL_NO_SURFACE) eglDestroySurface(display, surface);
     if (context != EGL_NO_CONTEXT) eglDestroyContext(display, context);
     surface = EGL_NO_SURFACE; context = EGL_NO_CONTEXT;
+}
+
+// Android 11 and later can also be told the frame rate per window.
+void askFrameRate(ANativeWindow* win) {
+    auto set = reinterpret_cast<int32_t (*)(ANativeWindow*, float, int8_t)>(dlsym(RTLD_DEFAULT, "ANativeWindow_setFrameRate"));
+    if (set) set(win, 60.f, 0);
 }
 
 // Keeps the screen on, stays out of camera cut-outs and hides the navigation bar where the phone allows it.
@@ -95,6 +101,8 @@ void setupWindow() {
             jclass lp = env->GetObjectClass(attrs);
             jfieldID cutout = env->GetFieldID(lp, "layoutInDisplayCutoutMode", "I"); clearJava(env);  // Android 9 and later only
             if (cutout) env->SetIntField(attrs, cutout, 2);  // LAYOUT_IN_DISPLAY_CUTOUT_MODE_NEVER
+            jfieldID rate = env->GetFieldID(lp, "preferredRefreshRate", "F"); clearJava(env);
+            if (rate) env->SetFloatField(attrs, rate, 60.f);  // the game is paced for 60 frames a second, also on faster screens
             env->CallVoidMethod(window, setAttrs, attrs); clearJava(env);
         }
     }
@@ -198,7 +206,7 @@ void onCommand(android_app* a, int32_t cmd) {
     switch (cmd) {
         case APP_CMD_INIT_WINDOW:
             note("window ready");
-            if (a->window && makeContext(a->window)) { windowUp = true; generation++; setupWindow(); }
+            if (a->window && makeContext(a->window)) { windowUp = true; generation++; setupWindow(); askFrameRate(a->window); }
             break;
         case APP_CMD_TERM_WINDOW: note("window gone"); dropContext(); windowUp = false; break;
         case APP_CMD_PAUSE: if (!paused) { paused = true; suspendPending = true; } break;
@@ -413,8 +421,23 @@ void size(int& w, int& h) {
 }
 void captureMouse(bool) {}
 void toggleFullscreen() {}
-void vsync(bool on) { if (display != EGL_NO_DISPLAY) eglSwapInterval(display, on ? swapDivisor : 0); }
-void frameDivisor(int n) { swapDivisor = n < 1 ? 1 : n; vsync(true); }  // 2 gives a steady 30 frames a second on a 60 Hz screen
+void vsync(bool on) { if (display != EGL_NO_DISPLAY) eglSwapInterval(display, on ? 1 : 0); }
+float refreshRate() {
+    static float rate = 60; static double asked = -10; if (now() - asked < 2) return rate;
+    asked = now();
+    JNIEnv* env = jni(); if (!env || !act || env->PushLocalFrame(8) != 0) return rate;
+    jmethodID manager = env->GetMethodID(env->GetObjectClass(act->clazz), "getWindowManager", "()Landroid/view/WindowManager;"); clearJava(env);
+    jobject wm = manager ? env->CallObjectMethod(act->clazz, manager) : nullptr; clearJava(env);
+    jmethodID getDisplay = wm ? env->GetMethodID(env->GetObjectClass(wm), "getDefaultDisplay", "()Landroid/view/Display;") : nullptr; clearJava(env);
+    jobject screen = getDisplay ? env->CallObjectMethod(wm, getDisplay) : nullptr; clearJava(env);
+    jmethodID get = screen ? env->GetMethodID(env->GetObjectClass(screen), "getRefreshRate", "()F") : nullptr; clearJava(env);
+    float r = get ? env->CallFloatMethod(screen, get) : 0; clearJava(env);
+    env->PopLocalFrame(nullptr);
+    if (r >= 20 && r <= 500) rate = r;
+    return rate;
+}
+double cpuTime() { timespec t{}; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return double(t.tv_sec) + double(t.tv_nsec) * 1e-9; }
+void trace(const std::string& line) { __android_log_print(ANDROID_LOG_INFO, "Saltmarket", "%s", line.c_str()); }
 double now() { static double start = clockNow(); return clockNow() - start; }
 void fatal(const std::string& m) {
     log("STOPPED: " + m);

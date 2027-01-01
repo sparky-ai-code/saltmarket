@@ -14,7 +14,16 @@ You need Windows 10 or 11 and a graphics driver with OpenGL 3.3. The program isn
 
 Open `Saltmarket-android.apk` from the latest CI run (Actions, then the CI run, then the `Saltmarket-android` download) on your phone and allow installs from that source. You need Android 5.0 (API 21) or later with OpenGL ES 3.0, on a 32-bit or 64-bit ARM phone (x86_64 for the emulator). The game starts in landscape. The APK is signed with a debug key unless a release key is supplied to the build.
 
-The phone starts on the lightest graphics. Settings, then Graphics, changes it. Saves stay on the phone.
+Phones have a renderer of their own, built for mobile graphics chips: one pass, light worked out per corner, soft drawn shadows, and a picture that gets a little smaller when the phone can't keep up. The phone starts on the lightest graphics. Settings, then Graphics, changes it. Saves stay on the phone.
+
+Settings also has:
+
+- **Joystick**: how far to push the stick before you walk or run.
+- **Look around**: how fast dragging turns you. Mouse speed is the PC's own setting.
+- **Render distance** (phones and PCs): how far you can see, from 30 m to everything. A shorter distance is less work, and fog hides the edge. Phones start at 80 m.
+- **Show FPS**: a small frame counter.
+
+While you play, the phone writes a line that starts with `perf` to logcat every two seconds, with frame times, processor time, draw calls, triangles and resolution. To compare with the full renderer, start the app with `--es saltmarket.mode --classic`. On a PC, `saltmarket --lite` shows the phone graphics.
 
 ### Touch controls
 
@@ -104,7 +113,7 @@ By hand (`full-tests.yml`): the long emulator run with selling, driving, typing 
 
 ### Not tested
 
-- **Real phones.** The emulator runs in software, so frame rates, graphics quality and touch feel on real phones are unmeasured. The frame-rate counter in Settings is there to check this on a phone.
+- **Real phones.** The emulator runs in software, so frame rates, graphics quality and touch feel on real phones are unmeasured. The FPS counter in Settings and the `perf` lines in logcat are there to check this on a phone.
 - **Old phones.** The minimum is Android 5.0 with OpenGL ES 3.0 on a 32 or 64-bit ARM phone with about 1 GB of RAM. No emulator run on Android 5.0 or on an 800x480 screen, and no memory measurement on a phone.
 - **Phone and PC together.** Not automated: the emulator cannot reach PC discovery, and no Wine run between Windows and Linux is in CI.
 - **Selling, driving, typing a name, background and force-stop** are in the manual workflow, not the per-push checks.

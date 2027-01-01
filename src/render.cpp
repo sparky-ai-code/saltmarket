@@ -3,15 +3,19 @@
 #include <cstdio>
 #include <numeric>
 
-#include "gl.h"
+#include "gfx.h"
+#include "lite.h"
 
 constexpr int SHADOW = 2048, TOP = 1024, THUMB = 192, THUMBS = 96, ATLAS = 1024, EM = 44, SPREAD = 6;
 constexpr int INST_UNIT = 8;  // texture units 8 to 10 hold instances, bones and the visible list
-constexpr int DATA_W = 1024;  // data textures are this many texels wide, as DATA_W in common.glsl
+using namespace gfx;
 constexpr size_t TEXEL_CAP = 65536;  // the most texels of instance data one frame sends
 constexpr uint32_t DYN_V = 60000, DYN_I = 120000;
 
-vec3 linear(uint32_t c) { auto f = [](uint32_t v) { return std::pow((v & 255) / 255.f, 2.2f); }; return {f(c >> 16), f(c >> 8), f(c)}; }
+vec3 linear(uint32_t c) {
+    static const auto table = [] { std::array<float, 256> t{}; for (size_t k = 0; k < 256; k++) t[k] = std::pow(float(k) / 255.f, 2.2f); return t; }();
+    return {table[c >> 16 & 255], table[c >> 8 & 255], table[c & 255]};
+}
 Inst makeInst(const mat4& m, uint32_t tint, float layer) {
     Inst i;
     for (int r = 0; r < 3; r++) for (int c = 0; c < 4; c++) i.m[r * 4 + c] = m.m[c * 4 + r];
@@ -38,25 +42,31 @@ void MeshData::box(vec3 l, vec3 h, uint32_t color, int code, float rough, float 
 
 // ---------------------------------------------------------------- setup
 
-static uint32_t compile(uint32_t type, const std::string& src, const std::string& name) {
-    uint32_t s = glCreateShader(type); const char* p = src.c_str(); glShaderSource(s, 1, &p, nullptr); glCompileShader(s);
-    int ok; glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) { char log[4096]; glGetShaderInfoLog(s, sizeof log, nullptr, log); platform::fatal("Shader " + name + "\n" + log); }
-    return s;
-}
 // Desktop shaders are 3.3 core; phones are ES 3.0, which needs a version line and default precisions.
 #ifdef SM_GLES
 static const char* HEADER = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler2DArray;\nprecision highp sampler2DShadow;\nprecision highp sampler2DArrayShadow;\nprecision highp usampler2D;\n";
 #else
 static const char* HEADER = "#version 330 core\n";
 #endif
-static uint32_t program(const char* vert, const char* frag, bool lighting, const char* define = "") {
-    auto rd = [](const std::string& n) { std::string s = platform::readFile(platform::assetPath("shaders/" + n)); if (s.empty()) platform::fatal("Missing shader: " + n); return s; };
-    std::string head = std::string(HEADER) + rd("common.glsl") + define, light = lighting ? rd("lighting.glsl") : "";
-    uint32_t v = compile(GL_VERTEX_SHADER, head + rd(vert), vert), f = compile(GL_FRAGMENT_SHADER, head + light + rd(frag), frag), p = glCreateProgram();
+static uint32_t compile(uint32_t type, const std::string& src, const std::string& name, bool must) {
+    uint32_t s = glCreateShader(type); const char* p = src.c_str(); glShaderSource(s, 1, &p, nullptr); glCompileShader(s);
+    int ok; glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+    if (!ok) { char log[4096] = {}; glGetShaderInfoLog(s, sizeof log, nullptr, log); if (must) platform::fatal("Shader " + name + "\n" + log); platform::log("shader refused: " + name + "\n" + log); glDeleteShader(s); return 0; }
+    return s;
+}
+uint32_t gfx::build(const char* vert, const char* frag, const char* both, const char* second, const char* define, bool must) {
+    auto rd = [](const std::string& n) { if (n.empty()) return n; std::string t = platform::readFile(platform::assetPath("shaders/" + n)); if (t.empty()) platform::fatal("Missing shader: " + n); return t; };
+    std::string head = std::string(HEADER) + rd("common.glsl") + define + rd(both);
+    uint32_t v = compile(GL_VERTEX_SHADER, head + rd(vert), vert, must); if (!v) return 0;
+    uint32_t f = compile(GL_FRAGMENT_SHADER, head + rd(second) + rd(frag), frag, must); if (!f) { glDeleteShader(v); return 0; }
+    uint32_t p = glCreateProgram();
     glAttachShader(p, v); glAttachShader(p, f); glLinkProgram(p); glDeleteShader(v); glDeleteShader(f);
     int ok; glGetProgramiv(p, GL_LINK_STATUS, &ok);
-    if (!ok) { char log[4096]; glGetProgramInfoLog(p, sizeof log, nullptr, log); platform::fatal(std::string("Link ") + frag + "\n" + log); }
+    if (!ok) { char log[4096] = {}; glGetProgramInfoLog(p, sizeof log, nullptr, log); if (must) platform::fatal(std::string("Link ") + frag + "\n" + log); platform::log(std::string("link refused: ") + frag + "\n" + log); return 0; }
+    return p;
+}
+static uint32_t program(const char* vert, const char* frag, bool lighting, const char* define = "") {
+    uint32_t p = build(vert, frag, "", lighting ? "lighting.glsl" : "", define, true);
     glUseProgram(p); glUniform1i(glGetUniformLocation(p, "uInsts"), INST_UNIT); glUniform1i(glGetUniformLocation(p, "uBones"), INST_UNIT + 1); glUniform1i(glGetUniformLocation(p, "uIds"), INST_UNIT + 2);
     return p;
 }
@@ -66,8 +76,8 @@ static void u2f(uint32_t p, const char* n, float a, float b) { glUniform2f(glGet
 static void u3f(uint32_t p, const char* n, vec3 v) { glUniform3f(glGetUniformLocation(p, n), v.x, v.y, v.z); }
 static void u4f(uint32_t p, const char* n, vec4 v) { glUniform4f(glGetUniformLocation(p, n), v.x, v.y, v.z, v.w); }
 static void um4(uint32_t p, const char* n, const mat4& m, int count = 1) { glUniformMatrix4fv(glGetUniformLocation(p, n), count, GL_FALSE, m.m); }
-static void bind(int unit, uint32_t target, uint32_t tex) { glActiveTexture(GL_TEXTURE0 + uint32_t(unit)); glBindTexture(target, tex); }
-static uint32_t texture2D(int w, int h, uint32_t fmt, uint32_t base, uint32_t type, uint32_t filter) {
+void gfx::bind(int unit, uint32_t target, uint32_t tex) { glActiveTexture(GL_TEXTURE0 + uint32_t(unit)); glBindTexture(target, tex); }
+uint32_t gfx::texture2D(int w, int h, uint32_t fmt, uint32_t base, uint32_t type, uint32_t filter) {
     uint32_t t; glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D, t); glTexImage2D(GL_TEXTURE_2D, 0, int(fmt), w, h, 0, base, type, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, int(filter)); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, int(filter)); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     return t;
@@ -79,16 +89,21 @@ static uint32_t target(uint32_t color, uint32_t depth) {
     if (depth) glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depth, 0);
     return f;
 }
-static bool whole() { return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE; }
+bool gfx::whole() { return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE; }
 static uint32_t baseOf(uint32_t fmt) { return fmt == GL_RGBA8 || fmt == GL_RGBA16F ? GL_RGBA : GL_RGB; }
 static uint32_t typeOf(uint32_t fmt) { return fmt == GL_RGBA8 ? GL_UNSIGNED_BYTE : GL_FLOAT; }
-static uint32_t renderbuffer(uint32_t fmt, int w, int h, int samples) {
+uint32_t gfx::renderbuffer(uint32_t fmt, int w, int h, int samples) {
     uint32_t r; glGenRenderbuffers(1, &r); glBindRenderbuffer(GL_RENDERBUFFER, r);
     if (samples > 1) glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, fmt, w, h); else glRenderbufferStorage(GL_RENDERBUFFER, fmt, w, h);
     return r;
 }
 
 bool Renderer::init() {
+    if (lite) {
+        phone = std::make_unique<Lite>();
+        if (!phone->programs()) { phone.reset(); lite = false; platform::log("the phone renderer was refused, using the full one"); for (int e = 0; e < 16 && glGetError(); e++) {} }
+    }
+    platform::log(lite ? "renderer: phone" : "renderer: full");
     int most = 0; glGetIntegerv(GL_MAX_SAMPLES, &most); maxSamples = most;
     platform::log("samples " + std::to_string(most));
     // models. Indices are stored already offset by each mesh's first vertex, so no draw needs a base vertex.
@@ -107,6 +122,7 @@ bool Renderer::init() {
         for (uint32_t q = m.base; q < v.size(); q++) { auto& a = v[q].p; m.lo = {std::min(m.lo.x, a[0]), std::min(m.lo.y, a[1]), std::min(m.lo.z, a[2])}; m.hi = {std::max(m.hi.x, a[0]), std::max(m.hi.y, a[1]), std::max(m.hi.z, a[2])}; }
         names[name] = int(meshes.size()); meshes.push_back(m);
     }
+    if (lite) phone->buildLevels(meshes, v, idx);
     staticMeshes = meshes.size(); staticV = uint32_t(v.size()); staticI = uint32_t(idx.size());
     glGenVertexArrays(1, &vao); glBindVertexArray(vao);
     uint32_t b[2]; glGenBuffers(2, b); vbo = b[0]; ibo = b[1]; glGenTextures(1, &instTex); glGenTextures(1, &boneTex); glGenTextures(1, &idTex);
@@ -119,20 +135,40 @@ bool Renderer::init() {
     // labels
     int w, h; std::vector<uint8_t> px;
     if (!platform::loadImage(platform::assetPath("labels.png"), w, h, px) || w != 4096 || h != 2560) platform::fatal("assets/labels.png is missing or damaged");
-    glGenTextures(1, &labels); glBindTexture(GL_TEXTURE_2D_ARRAY, labels); glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 512, 512, 40, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr); glPixelStorei(GL_UNPACK_ROW_LENGTH, w);
-    for (int k = 0; k < 40; k++) glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, k, 512, 512, 1, GL_RGBA, GL_UNSIGNED_BYTE, &px[(size_t(k / 8) * 512 * size_t(w) + size_t(k % 8) * 512) * 4]);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0); glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    if (lite) labels = phone->buildArt(px, w);
+    else {
+        glGenTextures(1, &labels); glBindTexture(GL_TEXTURE_2D_ARRAY, labels); glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 512, 512, 40, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr); glPixelStorei(GL_UNPACK_ROW_LENGTH, w);
+        for (int k = 0; k < 40; k++) glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, k, 512, 512, 1, GL_RGBA, GL_UNSIGNED_BYTE, &px[(size_t(k / 8) * 512 * size_t(w) + size_t(k % 8) * 512) * 4]);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0); glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 #ifndef SM_GLES
-    { for (int e = 0; e < 16 && glGetError(); e++) {} float most = 1; glGetFloatv(0x84FF, &most); if (!glGetError() && most > 1) glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE, std::min(8.f, most)); }
+        { for (int e = 0; e < 16 && glGetError(); e++) {} float most = 1; glGetFloatv(0x84FF, &most); if (!glGetError() && most > 1) glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE, std::min(8.f, most)); }
 #endif
+    }
 
     buildFonts();
-    pWorld = program("world.vert", "world.frag", true); pDepth = program("world.vert", "depth.frag", false, "\n#define DEPTH_ONLY\n"); pMask = program("world.vert", "mask.frag", false, "\n#define DEPTH_ONLY\n");
-    pSky = program("full.vert", "sky.frag", true); pAo = program("full.vert", "ssao.frag", false); pBlur = program("full.vert", "blur.frag", false); pBloom = program("full.vert", "bloom.frag", false); pPost = program("full.vert", "post.frag", false);
-    pText = program("text3d.vert", "text3d.frag", true); pUi = program("ui.vert", "ui.frag", false); pThumb = program("world.vert", "thumb.frag", false);
+    pUi = program("ui.vert", "ui.frag", false); pThumb = program("world.vert", "thumb.frag", false);
+    if (!lite) {
+        pWorld = program("world.vert", "world.frag", true); pDepth = program("world.vert", "depth.frag", false, "\n#define DEPTH_ONLY\n"); pMask = program("world.vert", "mask.frag", false, "\n#define DEPTH_ONLY\n");
+        pSky = program("full.vert", "sky.frag", true); pAo = program("full.vert", "ssao.frag", false); pBlur = program("full.vert", "blur.frag", false); pBloom = program("full.vert", "bloom.frag", false); pPost = program("full.vert", "post.frag", false);
+        pText = program("text3d.vert", "text3d.frag", true); buildShadows();
+    }
 
-    // shadow maps. Outside the map the shaders answer "lit", so phones need no border colour.
+    glGenTextures(1, &thumbTex); glBindTexture(GL_TEXTURE_2D_ARRAY, thumbTex); glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, THUMB, THUMB, THUMBS, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glGenFramebuffers(1, &thumbFbo);
+
+    glGenVertexArrays(1, &emptyVao); glGenVertexArrays(1, &textVao); glBindVertexArray(textVao); glGenBuffers(1, &textVbo); glBindBuffer(GL_ARRAY_BUFFER, textVbo);
+    auto fa = [](uint32_t i, int c, int stride, size_t off) { glEnableVertexAttribArray(i); glVertexAttribPointer(i, c, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(off)); };
+    fa(0, 3, sizeof(TextVertex), 0); fa(1, 2, sizeof(TextVertex), 12); fa(2, 4, sizeof(TextVertex), 20); fa(3, 1, sizeof(TextVertex), 36);
+    glGenVertexArrays(1, &uiVao); glBindVertexArray(uiVao); glGenBuffers(1, &uiVbo); glBindBuffer(GL_ARRAY_BUFFER, uiVbo);
+    fa(0, 2, sizeof(UiVertex), 0); fa(1, 2, sizeof(UiVertex), 8); for (uint32_t k = 0; k < 4; k++) fa(2 + k, 4, sizeof(UiVertex), 16 + k * 16);
+    if (lite) phone->buffers(vbo, ibo); else { glGenQueries(1, &query); glGenQueries(8, stamps); }
+    return glGetError() == GL_NO_ERROR;
+}
+
+void Renderer::buildShadows() {
+    // Outside the map the shaders answer "lit", so phones need no border colour.
     auto shadowTex = [](uint32_t tgt, int s) { uint32_t t; glGenTextures(1, &t); glBindTexture(tgt, t); if (tgt == GL_TEXTURE_2D_ARRAY) glTexImage3D(tgt, 0, GL_DEPTH_COMPONENT24, s, s, 2, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr); else glTexImage2D(tgt, 0, GL_DEPTH_COMPONENT24, s, s, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
         for (uint32_t f : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) glTexParameteri(tgt, f, GL_LINEAR);
 #ifndef SM_GLES
@@ -144,22 +180,10 @@ bool Renderer::init() {
     sunTex = shadowTex(GL_TEXTURE_2D_ARRAY, SHADOW); topTex = shadowTex(GL_TEXTURE_2D, TOP);
     for (int k = 0; k < 2; k++) { glGenFramebuffers(1, &sunFbo[k]); glBindFramebuffer(GL_FRAMEBUFFER, sunFbo[k]); glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, sunTex, 0, k); noColour(); if (!whole()) platform::fatal("The graphics driver rejected the shadow maps"); }
     topFbo = target(0, topTex); if (!whole()) platform::fatal("The graphics driver rejected the ceiling shadow map");
-
-    glGenTextures(1, &thumbTex); glBindTexture(GL_TEXTURE_2D_ARRAY, thumbTex); glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, THUMB, THUMB, THUMBS, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glGenFramebuffers(1, &thumbFbo);
-
-    glGenVertexArrays(1, &emptyVao); glGenVertexArrays(1, &textVao); glBindVertexArray(textVao); glGenBuffers(1, &textVbo); glBindBuffer(GL_ARRAY_BUFFER, textVbo);
-    auto fa = [](uint32_t i, int c, int stride, size_t off) { glEnableVertexAttribArray(i); glVertexAttribPointer(i, c, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(off)); };
-    fa(0, 3, sizeof(TextVertex), 0); fa(1, 2, sizeof(TextVertex), 12); fa(2, 4, sizeof(TextVertex), 20); fa(3, 1, sizeof(TextVertex), 36);
-    glGenVertexArrays(1, &uiVao); glBindVertexArray(uiVao); glGenBuffers(1, &uiVbo); glBindBuffer(GL_ARRAY_BUFFER, uiVbo);
-    fa(0, 2, sizeof(UiVertex), 0); fa(1, 2, sizeof(UiVertex), 8); for (uint32_t k = 0; k < 4; k++) fa(2 + k, 4, sizeof(UiVertex), 16 + k * 16);
-    glGenQueries(1, &query); glGenQueries(8, stamps);
-    return glGetError() == GL_NO_ERROR;
 }
 
 int Renderer::mesh(const std::string& n) const { auto it = names.find(n); if (it == names.end()) platform::fatal("Unknown model: " + n); return it->second; }
-void Renderer::resetDynamic() { meshes.resize(staticMeshes); dynV = dynI = 0; }
+void Renderer::resetDynamic() { meshes.resize(staticMeshes); dynV = dynI = 0; if (lite) phone->models.resize(staticMeshes); }
 int Renderer::addDynamic(const MeshData& d) {
     if (dynV + d.v.size() > DYN_V || dynI + d.i.size() > DYN_I) platform::fatal("Too much shop geometry");
     Mesh m; m.base = staticV + dynV; m.first = staticI + dynI; m.count = uint32_t(d.i.size()); m.lo = {1e9f, 1e9f, 1e9f}; m.hi = {-1e9f, -1e9f, -1e9f};
@@ -167,7 +191,7 @@ int Renderer::addDynamic(const MeshData& d) {
     std::vector<uint32_t> idx(d.i); for (auto& k : idx) k += m.base;
     glBindVertexArray(vao); glBindBuffer(GL_ARRAY_BUFFER, vbo); glBufferSubData(GL_ARRAY_BUFFER, int64_t(m.base) * 48, int64_t(d.v.size()) * 48, d.v.data());
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo); glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, int64_t(m.first) * 4, int64_t(idx.size()) * 4, idx.data());
-    dynV += uint32_t(d.v.size()); dynI += uint32_t(d.i.size()); meshes.push_back(m);
+    dynV += uint32_t(d.v.size()); dynI += uint32_t(d.i.size()); meshes.push_back(m); if (lite) phone->add(m);
     return int(meshes.size()) - 1;
 }
 
@@ -239,7 +263,7 @@ void Renderer::buildTargets(int w, int h) {
 
 // ---------------------------------------------------------------- drawing
 
-void Renderer::begin(int w, int h) { winW = w; winH = h; textV.clear(); uiV.clear(); uiNoClip(); buildTargets(w, h); }
+void Renderer::begin(int w, int h) { winW = w; winH = h; textV.clear(); uiV.clear(); uiNoClip(); if (!lite) buildTargets(w, h); }
 
 // Lists what a view can see. Every view is listed before anything is drawn, so the lists reach the card in one upload.
 Renderer::Batch Renderer::cull(const std::vector<Inst>& insts, const std::vector<int>& mesh, size_t from, size_t to, const mat4& c) {
@@ -263,7 +287,7 @@ Renderer::Batch Renderer::cull(const std::vector<Inst>& insts, const std::vector
         if (m != last) { cmds.push_back({q.count, 0, q.first, uint32_t(ids.size())}); last = m; }
         cmds.back().instances++; ids.push_back(k); tris += q.count / 3;
     }
-    drawn += int(vis.size()); b.to = cmds.size();
+    drawn += int(vis.size()); b.to = cmds.size(); calls += int(b.to - b.from);
     return b;
 }
 
@@ -289,7 +313,7 @@ void Renderer::run(uint32_t p, Batch b) {
 
 void Renderer::lightUniforms(uint32_t p, const Lighting& l, const Camera& c, float t) {
     glUseProgram(p); um4(p, "uVP", vp); u3f(p, "uEye", c.pos); u3f(p, "uSunDir", l.sunDir); u3f(p, "uSunCol", l.sunCol); u3f(p, "uSkyTop", l.skyTop); u3f(p, "uSkyLow", l.skyLow); u3f(p, "uFog", l.fog);
-    u1f(p, "uTime", t); u1f(p, "uNight", l.night); u1f(p, "uShopLight", l.shop); u4f(p, "uShop", {l.shopSize.x, l.shopSize.z, l.shopSize.y, 0});
+    u1f(p, "uView", viewEnd); u1f(p, "uTime", t); u1f(p, "uNight", l.night); u1f(p, "uShopLight", l.shop); u4f(p, "uShop", {l.shopSize.x, l.shopSize.z, l.shopSize.y, 0});
     glUniformMatrix4fv(glGetUniformLocation(p, "uSunVP"), 2, GL_FALSE, sunVP[0].m); um4(p, "uTopVP", topVP); u4f(p, "uBeam", l.beam); u4f(p, "uBeamDir", l.beamDir);
     vec4 lamps[12]; auto closest = l.lamps; std::sort(closest.begin(), closest.end(), [&](vec4 a, vec4 b) { return std::hypot(a.x - c.pos.x, a.z - c.pos.z) < std::hypot(b.x - c.pos.x, b.z - c.pos.z); });
     for (size_t k = 0; k < 12 && k < closest.size(); k++) lamps[k] = closest[k];
@@ -312,8 +336,9 @@ void Renderer::text3d(const std::string& s, const mat4& m, float size, uint32_t 
     }
 }
 
-void Renderer::frame(DrawList& L, const Camera& cam, const Lighting& light, float time) {
-    drawn = 0; tris = 0;
+void Renderer::frame(DrawList& L, const Camera& cam, const Lighting& light, const View& seen, float time) {
+    drawn = calls = 0; tris = 0; viewEnd = seen.fogEnd;
+    if (lite) { frameLite(L, cam, light, seen, time); return; }
 #ifndef SM_GLES
     if (queryBusy) { uint64_t done = 0, ns = 0; glGetQueryObjectui64v(query, GL_QUERY_RESULT_AVAILABLE, &done); if (done) { glGetQueryObjectui64v(query, GL_QUERY_RESULT, &ns); gpuMs = gpuMs ? gpuMs * .9 + double(ns) * 1e-7 : double(ns) * 1e-6; queryBusy = false; } }
     bool timing = !queryBusy; if (timing) glBeginQuery(GL_TIME_ELAPSED, query);
@@ -330,6 +355,7 @@ void Renderer::frame(DrawList& L, const Camera& cam, const Lighting& light, floa
     mat4 proj = perspective(cam.fov, asp, .06f, 600), view = lookAt(cam.pos, dir, {0, 1, 0}); vp = proj * view;
 
     // decide what each view sees
+    if (seen.front != shadowFront || seen.indoors != shadowIndoors) { shadowTurn = 0; shadowFront = seen.front; shadowIndoors = seen.indoors; }  // what casts shadows changed, so every map is drawn again
     shadowTurn++;  // near shadows every frame; the far map and the ceiling map take turns
     bool sun = light.sunCol.x + light.sunCol.y > .01f, nearShop = cam.pos.z > -16 && cam.pos.x > -25 && cam.pos.x < 45, doSun[2] = {true, shadowTurn <= 2 || shadowTurn % 2 == 0}, doTop = shadowTurn <= 2 || shadowTurn % 2 == 1;
     cmds.clear(); ids.clear(); Batch bSun[2], bTop;

@@ -141,9 +141,9 @@ void Game::touchFrame() {
     else stickHold -= frameDt;
     // the last push holds for a quarter second after the finger lifts, so a quick flick still walks on a slow phone
     bool go = !pointer && stickHold > 0;
-    float dead = STICK_R * .35f;
+    const float reach = STICK_R / set.stickSens, dead = reach * .35f;  // a quicker stick needs a shorter push
     setKey('W', go && stickDirY < -dead); setKey('S', go && stickDirY > dead); setKey('A', go && stickDirX < -dead); setKey('D', go && stickDirX > dead);
-    setKey(K_SHIFT, walk && std::hypot(stickDirX, stickDirY) > STICK_R * .8f);  // pushed to the edge runs
+    setKey(K_SHIFT, walk && std::hypot(stickDirX, stickDirY) > reach * .8f);  // pushed to the edge runs
     // buttons press their key or click while a finger is on them
     // the left mouse button is set once per frame, from both the buttons and the pointer, so a held Tap stays held
     bool mouse0 = false;
@@ -166,7 +166,7 @@ void Game::touchFrame() {
             if (t.down && t.dy != 0) {  // a drag scrolls the list under the thumb, or else pans the page
                 float px = t.x / s, py = t.y / s + pageOy; bool inList = false;
                 for (auto& p : ui.prevPans) inList |= px >= p[0] && px < p[0] + p[2] && py >= p[1] && py < p[1] + p[3];
-                if (inList) input.wheel += -t.dy / (90 * s); else pageOy -= t.dy / s;
+                if (inList) input.wheel += -t.dy / (90 * s); else if (!ui.sliding) pageOy -= t.dy / s;  // a finger on a slider only moves the slider
             }
         }
         if (first >= 0) { input.mx = input.touch[first].x; input.my = input.touch[first].y; }

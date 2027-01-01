@@ -10,7 +10,14 @@
 
 inline const Renderer::Quality SAFE_QUALITY = {.72f, 1, false};
 inline const Renderer::Quality QUALITY[3] = {{.72f, 1, false}, {.85f, 2, true}, {1.f, 4, true}};  // Fast, Good, Best
-struct Settings { std::string name = "Skipper"; float master = .8f, music = .45f, effects = .9f, sens = 1, fov = 72; int quality = platform::touchScreen() ? 0 : 1; bool fullscreen = false, vsync = true, bob = true; uint8_t look = 7; void load(); void save() const; };
+inline const Renderer::Quality PHONE_QUALITY[3] = {{1, 1, false, 720}, {1, 2, false, 900}, {1, 4, false, 1080}};  // the same three for the phone renderer
+struct Settings {
+    std::string name = "Skipper"; float master = .8f, music = .45f, effects = .9f, sens = 1, fov = 72;
+    float stickSens = 1, lookSens = 1;  // phones: the joystick, and dragging to look about. `sens` is the PC's mouse.
+    float view = platform::touchScreen() ? 80 : VIEW_FULL;  // how far to draw, in metres
+    int quality = platform::touchScreen() ? 0 : 1; bool fullscreen = false, vsync = true, bob = true, showFps = false; uint8_t look = 7;
+    void load(); void save() const;
+};
 
 enum class Screen : uint8_t { Title, Slots, Join, Settings, Play };
 enum class Panel : uint8_t { None, Pause, Computer, Price, Summary, Settings };
@@ -22,7 +29,8 @@ class Ui {  // immediate-mode widgets on a canvas 900 units tall
   public:
     Renderer* r = nullptr; Input* in = nullptr; float s = 1, W = 1600, H = 900; bool active = true; std::string hot, focus; float clip[4] = {0, 0, 1e5f, 1e5f}; bool clicked = false;
     // phones: one unit is one dp, the page can be panned by `oy`, and touch targets are at least 48 dp
-    bool touch = false; float density = 2.625f, oy = 0, maxY = 0, contentH = 0; std::vector<std::array<float, 4>> pans, prevPans;  // pans: scroll lists this frame, in page units
+    bool touch = false; float density = 2.625f, oy = 0, maxY = 0, contentH = 0; bool sliding = false;  // a finger or the mouse holds a slider
+    std::vector<std::array<float, 4>> pans, prevPans;  // pans: scroll lists this frame, in page units
     // zoom shrinks what is drawn and hit from the point (zx, zy) by k; the phone HUD cards and till panels use it
     float zk = 1, zx = 0, zy = 0; void zoom(float k, float x = 0, float y = 0) { zk = k; zx = x; zy = y; }
     float zX(float x) const { return zx + (x - zx) * zk; } float zY(float y) const { return zy + (y - zy) * zk; }
@@ -62,6 +70,7 @@ class Game {
     // phones: the app leaving and returning, and touch controls that press the same keys and clicks
     void suspend(); void resume(); int savedSlot() const { return slot; }
     struct TouchButton { std::string label, name; int key = -1, mouse = -1; float x = 0, y = 0, w = 0, h = 0; bool primary = false, on = false, quiet = false; };
+    float fps = 0;  // measured by the main loop, for the small counter
     bool touchControls = false, keyboardUp = false, wifiUp = false; std::vector<TouchButton> touchBtns; std::vector<bool> touchHeld;
     float pageOy = 0; unsigned pageKey = ~0u;  // how far the open screen is panned, and which screen it belongs to
     std::string stateLine(); std::string buttonsLine();  // what the emulator test reads from the log; positions are in 1/100 metre
@@ -76,6 +85,9 @@ class Game {
   private:
     Town town; People people; Ui ui; DrawList list; bool sound = false; int slot = 0; uint32_t builtRev = ~0u; int builtArea = -1; float acc = 0, netT = 0, moveT = 0, door = 0, actT = 0, stepT = 0, fade = 0, holdT = 0, saveT = 0, gullT = 6, camYaw = 0, camPitch = -.22f, titleT = 0; bool cabView = false; std::vector<Event> netEvents; World title;
     struct Toast { std::string t; float age = 0; bool bad = false; }; std::vector<Toast> toasts; struct Floater { std::string t; vec3 p; float age = 0; }; std::vector<Floater> floaters;
+    // The goods on one piece of furniture, kept from frame to frame: building them is most of the work of a full shop.
+    struct Goods { uint64_t key = 0; std::vector<DrawItem> all, front, blocks; }; std::unordered_map<int, Goods> goods; View view;
+    const Goods& goodsOn(int id, const Furn& f, const mat4& m);
     struct Smooth { vec3 p; float yaw = 0; uint32_t seen = 0; }; std::unordered_map<int, Smooth> smoothed; uint32_t frameNo = 0; std::unordered_map<int, std::vector<vec3>> belts; std::vector<int> portraitIds; std::string status;
     struct { bool lifted = false, stocked = false, opened = false, served = false, ordered = false; } done;
     bool arrived = false;
@@ -85,8 +97,8 @@ class Game {
     void walk(float dt); void drive(float dt); void ride(float dt); void aim(); void act(float dt); void updatePlacement(); void collide(vec3& p, float r) const; void tillInput(); void closePanel(); vec3 glide(int id, vec3 p, float yaw, float* outYaw); float frameDt = 0;
     vec3 eye() const { return {feet.x, 1.62f, feet.z}; }
     // scene
-    void scene(const World& w, bool first); void item(int prod, const mat4& m); void drawBox(const Box& b, const mat4& m, bool marked); void drawFurn(const World& w, const Furn& f, bool marked); mat4 drawTruck(const World& w); void thumbs(); void portraits();
+    void scene(const World& w, bool first); void item(int prod, const mat4& m); void drawBox(const Box& b, const mat4& m, bool marked); void shadow(vec3 at, float w, float d, float yaw, float dark); void drawFurn(const World& w, const Furn& f, bool marked); mat4 drawTruck(const World& w); void thumbs(); void portraits();
     // screens
-    void hudUi(); void titleUi(); void slotsUi(); void joinUi(); void joinRoom(const Room& r); void settingsUi(float x, float y); void pauseUi(); void computerUi(); void priceUi(); void summaryUi(); void tillUi(); void prompt(const std::vector<std::pair<std::string, std::string>>& keys); std::vector<std::pair<std::string, std::string>> hints();
+    void hudUi(); void titleUi(); void slotsUi(); void joinUi(); void joinRoom(const Room& r); void settingsUi(); void pauseUi(); void computerUi(); void priceUi(); void summaryUi(); void tillUi(); void prompt(const std::vector<std::pair<std::string, std::string>>& keys); std::vector<std::pair<std::string, std::string>> hints();
     void orderTab(float x, float y, float w, float h); void pricesTab(float x, float y, float w, float h); void fittingsTab(float x, float y, float w, float h); void licenceTab(float x, float y, float w, float h); void crewTab(float x, float y, float w, float h); void shopTab(float x, float y, float w, float h); void moneyTab(float x, float y, float w, float h); float scrollArea(int id, float x, float y, float w, float h, float content);
 };

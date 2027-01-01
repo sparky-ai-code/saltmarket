@@ -216,15 +216,19 @@ AABB World::boxBounds(const Box& b) const {
     return {{b.pos.x - hx, b.pos.y, b.pos.z - hz}, {b.pos.x + hx, b.pos.y + s.y, b.pos.z + hz}};
 }
 
-std::vector<AABB> World::solids() const {
+std::vector<AABB> World::walls() const {
     float w = area().w * CELL, d = area().d * CELL, t = .15f, H = SHOP_H;
-    std::vector<AABB> v = {
+    return {
         {{-TOWN_X - 5, 0, -t}, {DOOR_X0, H, t}}, {{DOOR_X1, 0, -t}, {TOWN_X + 5, H, t}}, {{DOOR_X0, 2.35f, -t}, {DOOR_X1, H, t}},
         {{-t * 2, 0, 0}, {0, H, SHOP_D}}, {{w, 0, 0}, {w + t, H, d}}, {{0, 0, d}, {w + t, H, d + t}},
         {{SKIP_POS.x - .8f, 0, SKIP_POS.z - .5f}, {SKIP_POS.x + .8f, 1.15f, SKIP_POS.z + .5f}},
         {{-TOWN_X - 5, 0, QUAY_Z - 1}, {TOWN_X + 5, 1.f, QUAY_Z + .2f}},
         {{-TOWN_X - 5, 0, -30}, {-TOWN_X, 4, 1}}, {{TOWN_X, 0, -30}, {TOWN_X + 5, 4, 1}},
     };
+}
+std::vector<AABB> World::solids() const {
+    std::vector<AABB> v = walls();
+    v.reserve(v.size() + furn.size());
     for (auto& f : furn) v.push_back(f.solid());
     return v;
 }

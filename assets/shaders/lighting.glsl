@@ -1,5 +1,6 @@
 uniform vec3 uEye, uSunDir, uSunCol, uSkyTop, uSkyLow, uFog;
 uniform float uTime, uNight, uShopLight;
+uniform float uView;     // metres at which the fog has closed, or 0 for no limit
 uniform vec4 uShop;      // width, depth, height, unused
 uniform mat4 uSunVP[2];
 uniform mat4 uTopVP;
@@ -98,4 +99,8 @@ vec3 shade(vec3 pos, vec3 N, vec3 albedo, float rough, float metal, float ao) {
     }
     return col;
 }
-vec3 fogged(vec3 c, vec3 pos) { float d = length(pos - uEye); return mix(c, uFog, (1. - exp(-raise(d * .0052, 1.5))) * .9); }
+vec3 fogged(vec3 c, vec3 pos) {
+    float d = length(pos - uEye), f = (1. - exp(-raise(d * .0052, 1.5))) * .9;
+    if (uView > 0.) f = max(f, ramp(uView * .55, uView * .95, d));
+    return mix(c, uFog, f);
+}
