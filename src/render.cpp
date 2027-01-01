@@ -139,6 +139,7 @@ bool Renderer::init() {
     // labels
     int w, h; std::vector<uint8_t> px;
     if (!platform::loadImage(platform::assetPath("labels.png"), w, h, px) || w != 4096 || h != 2560) platform::fatal("assets/labels.png is missing or damaged");
+    buildFonts(); check("the fonts");
     if (lite) { labels = phone->buildArt(px, w); check("the phone art texture"); }
     else {
         glGenTextures(1, &labels); glBindTexture(GL_TEXTURE_2D_ARRAY, labels); glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 512, 512, 40, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr); glPixelStorei(GL_UNPACK_ROW_LENGTH, w);
@@ -150,7 +151,6 @@ bool Renderer::init() {
 #endif
     }
 
-    buildFonts(); check("the fonts");
     pUi = program("ui.vert", "ui.frag", false); pThumb = program("world.vert", "thumb.frag", false); check("the interface shaders");
     if (!lite) {
         pWorld = program("world.vert", "world.frag", true); pDepth = program("world.vert", "depth.frag", false, "\n#define DEPTH_ONLY\n"); pMask = program("world.vert", "mask.frag", false, "\n#define DEPTH_ONLY\n");
@@ -234,10 +234,10 @@ void Renderer::buildFonts() {
     glGenTextures(1, &fontTex); glBindTexture(GL_TEXTURE_2D, fontTex);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     // the atlas is made with its pixels in one call, not an empty allocation first (that call failed on the phone renderer's set-up)
-    platform::log("FONT a " + std::to_string(glGetError()));
-    glTexStorage2D(GL_TEXTURE_2D, 11, GL_R8, ATLAS, ATLAS); platform::log("FONT b " + std::to_string(glGetError()));
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1); glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, ATLAS, ATLAS, GL_RED, GL_UNSIGNED_BYTE, atlas.data()); platform::log("FONT c " + std::to_string(glGetError())); glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    glGenerateMipmap(GL_TEXTURE_2D); platform::log("FONT d " + std::to_string(glGetError())); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); platform::log("FONT e " + std::to_string(glGetError()));
+    glGenTextures(1, &fontTex); glBindTexture(GL_TEXTURE_2D, fontTex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1); glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, ATLAS, ATLAS, 0, GL_RED, GL_UNSIGNED_BYTE, atlas.data()); glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glGenerateMipmap(GL_TEXTURE_2D); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
 }
 
 void Renderer::buildTargets(int w, int h) {
