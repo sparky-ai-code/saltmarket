@@ -66,6 +66,7 @@ class Game {
     void touchFrame(); void touchDraw(); void setKey(int k, bool on); void setMouse(int b, bool on); std::vector<TouchButton> touchLayout();
     Target target; vec3 feet{4, 0, -2.6f}; float yaw = 0, pitch = 0; struct { bool on = false; int kind = 0, moveId = 0, rot = 0, gx = 0, gz = 0; bool ok = false; const char* why = ""; } place;
     bool driving() const { return world.truck.driver == myIndex(); }
+    bool riding() const { return world.seatOf(myIndex()) > 0; }  // a passenger: sits, looks about, gets out
     std::array<int, 40> cart{}; bool pickup = false; float time = 0; bool hud = true, freeze = false; int priceProduct = 0; Net net; RoomFinder finder; int cash = 0; std::string typed; float scroll[8] = {};
 
   private:
@@ -74,13 +75,13 @@ class Game {
     struct Smooth { vec3 p; float yaw = 0; uint32_t seen = 0; }; std::unordered_map<int, Smooth> smoothed; uint32_t frameNo = 0; std::unordered_map<int, std::vector<vec3>> belts; std::vector<int> portraitIds; std::string status;
     struct { bool lifted = false, stocked = false, opened = false, served = false, ordered = false; } done;
     bool arrived = false;
-    int shapeMesh[11], furnMesh[F_COUNT], mBoxC, mBoxO, mTag, mSwitch, mLitter[3], mBag, mBasket, mTruck, mTruckGlass, mWheel, mSteer, mCrab, mFridgeG, mFreezerG, mTankG, mBroom; std::vector<vec4> posts;
+    int shapeMesh[11], furnMesh[F_COUNT], mBoxC, mBoxO, mTag, mSwitch, mLitter[3], mBag, mBasket, mTruck, mTruckGlass, mWheel, mSteer, mCrab, mFridgeG, mFreezerG, mTankG, mBroom, mPickup, mPickupGlass, mPickupHead, mPickupTail, mPickupWheel, mPickupSteer, mPickupGate; std::vector<vec4> posts;
 
     void simulate(float dt); void handle(const Event& e);
-    void walk(float dt); void drive(float dt); void aim(); void act(float dt); void updatePlacement(); void collide(vec3& p, float r) const; void tillInput(); void closePanel(); vec3 glide(int id, vec3 p, float yaw, float* outYaw); float frameDt = 0;
+    void walk(float dt); void drive(float dt); void ride(float dt); void aim(); void act(float dt); void updatePlacement(); void collide(vec3& p, float r) const; void tillInput(); void closePanel(); vec3 glide(int id, vec3 p, float yaw, float* outYaw); float frameDt = 0;
     vec3 eye() const { return {feet.x, 1.62f, feet.z}; }
     // scene
-    void scene(const World& w, bool first); void item(int prod, const mat4& m); void drawBox(const Box& b, const mat4& m, bool marked); void drawFurn(const World& w, const Furn& f, bool marked); void drawTruck(const World& w); void thumbs(); void portraits();
+    void scene(const World& w, bool first); void item(int prod, const mat4& m); void drawBox(const Box& b, const mat4& m, bool marked); void drawFurn(const World& w, const Furn& f, bool marked); mat4 drawTruck(const World& w); void thumbs(); void portraits();
     // screens
     void hudUi(); void titleUi(); void slotsUi(); void joinUi(); void joinRoom(const Room& r); void settingsUi(float x, float y); void pauseUi(); void computerUi(); void priceUi(); void summaryUi(); void tillUi(); void prompt(const std::vector<std::pair<std::string, std::string>>& keys); std::vector<std::pair<std::string, std::string>> hints();
     void orderTab(float x, float y, float w, float h); void pricesTab(float x, float y, float w, float h); void fittingsTab(float x, float y, float w, float h); void licenceTab(float x, float y, float w, float h); void crewTab(float x, float y, float w, float h); void shopTab(float x, float y, float w, float h); void moneyTab(float x, float y, float w, float h); float scrollArea(int id, float x, float y, float w, float h, float content);

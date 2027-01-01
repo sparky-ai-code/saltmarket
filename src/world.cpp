@@ -59,7 +59,7 @@ void World::newGame() {
     furn.clear(); boxes.clear(); customers.clear(); staff.clear(); orders.clear(); litter.clear(); history.clear(); events.clear();
     players = keep;
     for (auto& p : players) { p.box = p.till = 0; }
-    truck = {}; today = {}; today.day = 1;
+    truck = {}; bigTruck = bigPending = false; today = {}; today.day = 1;
     addFurn(F_TILL, 12, 1, 2);      // cashier with their back to the window
     addFurn(F_SHELF, 4, 13, 2);
     addFurn(F_SHELF, 7, 13, 2);
@@ -86,9 +86,11 @@ void World::io(Archive& a) {
           customers, staff, orders, litter);
     ioPlayers(a);
     a.all(truck, today, history, nextId, layoutRev);
+    if (fileVersion >= 5) a.all(bigTruck, bigPending, truck.pass[0], truck.pass[1]);
     if (!a.reading) return;
     // Anything used as an index is checked here, once, so the rest of the code can trust it.
     if (price.size() != PRODUCTS.size() || expansion >= EXPANSIONS.size() || wall >= WALLS.size() || floor >= FLOORS.size()) a.bad = true;
+    for (int8_t s : {truck.driver, truck.pass[0], truck.pass[1]}) if (s < -1 || s >= MAX_PLAYERS) a.bad = true;
     for (auto& f : furn) {
         if (f.slots.size() != f.def().slots.size()) a.bad = true;
         for (auto& s : f.slots) if (s.prod != NONE && s.prod >= PRODUCTS.size()) a.bad = true;
@@ -96,7 +98,7 @@ void World::io(Archive& a) {
         f.rot &= 3;
     }
     for (auto& b : boxes) {
-        if (b.prod >= PRODUCTS.size() || (b.at == BoxAt::Truck && b.slot >= 12)) a.bad = true;
+        if (b.prod >= PRODUCTS.size() || (b.at == BoxAt::Truck && b.slot >= truckCap())) a.bad = true;
         if (b.at == BoxAt::Rack) { auto* f = findFurn(b.holder); if (!f || b.slot >= f->def().boxSlots.size()) a.bad = true; }
     }
     for (auto& c : customers) for (auto& w : c.basket) if (w.prod >= PRODUCTS.size()) a.bad = true;
@@ -126,7 +128,7 @@ bool World::load(const std::string& path) {
     fclose(f);
     uint32_t magic = 0, v = 0;
     a.all(magic, v);
-    if (magic != 0x544C4153 || (v != 3 && v != SAVE_VERSION)) return false;
+    if (magic != 0x544C4153 || v < 3 || v > SAVE_VERSION) return false;
     World w; w.fileVersion = v; w.io(a);
     if (a.bad) return false;
     auto keep = players;
@@ -146,7 +148,7 @@ bool World::load(const std::string& path) {
     for (auto& fu : furn) fu.till = {};
     for (auto& b : boxes) if (b.at == BoxAt::Player || b.at == BoxAt::Staff) { b.at = BoxAt::Ground; b.holder = 0; b.rest = false; }
     for (auto& s : staff) { s.job = Job::Idle; s.box = 0; s.busy = false; s.path.clear(); }
-    truck.driver = -1; truck.speed = 0;
+    truck.driver = -1; truck.pass[0] = truck.pass[1] = -1; truck.speed = 0;
     changed();
     return true;
 }
@@ -169,7 +171,21 @@ Box* World::rackBox(int f, int slot) {
     return nullptr;
 }
 int World::truckLoad() const { int n = 0; for (auto& b : boxes) n += b.at == BoxAt::Truck; return n; }
-vec3 World::truckSlot(int i) { return {i % 2 ? .32f : -.32f, .66f + (i / 6) * .47f, -.22f - (i % 6 / 2) * .52f}; }
+// The Hermit's bed: two across, three rows, two high. The long bed: three across, four rows, two high.
+// Floors are at y .57 (Hermit) and .79 (long bed); a box's origin is the middle of its bottom.
+vec3 World::truckSlot(int i) const {
+    if (!bigTruck) return {i % 2 ? .32f : -.32f, .66f + (i / 6) * .47f, -.22f - (i % 6 / 2) * .52f};
+    int j = i % 12;
+    return {(j % 3 - 1) * .52f, .88f + (i / 12) * .47f, -.62f - (j / 3) * .50f};
+}
+vec3 World::seatLocal(int seat) const {
+    if (bigTruck) return seat == 0 ? vec3{0, .56f, .36f} : vec3{seat == 1 ? -.45f : .45f, .56f, .36f};
+    return seat == 0 ? vec3{0, .40f, .46f} : vec3{seat == 1 ? -.44f : .44f, .40f, .46f};
+}
+void World::upgradeTruck() {
+    bigTruck = true; bigPending = false; changed();
+    emit(Ev::Build, truck.pos); toast("The Hermit has its long bed now. It carries 24 boxes.");
+}
 vec3 World::truckToWorld(vec3 l) const { return truck.pos + xform(mat4::rotY(truck.yaw), l); }
 
 int World::stockOnShelves(int p) const { int n = 0; for (auto& f : furn) for (auto& s : f.slots) if (s.prod == p) n += s.count; return n; }
@@ -786,6 +802,7 @@ void World::tickStaff(Staff& s, float dt) {
 
 void World::tick(float dt) {
     if (navDirty) rebuildNav();
+    if (bigPending && truckEmpty()) upgradeTruck();
     if (!dayOver) {
         float before = minute;
         minute = std::min(minute + dt * MINUTES_PER_SECOND, DAY_END + 90);
@@ -822,7 +839,7 @@ void World::apply(int pi, const Cmd& c) {
             break;
         case C::TakeBox: {
             Box* b = findBox(c.a);
-            if (!b || held || p.till || b->at == BoxAt::Player || b->at == BoxAt::Staff || targeted(b->id, 0)) return;
+            if (!b || held || p.till || seatOf(pi) >= 0 || b->at == BoxAt::Player || b->at == BoxAt::Staff || targeted(b->id, 0)) return;
             vec3 at = b->pos;
             if (b->at == BoxAt::Rack) { if (auto* f = findFurn(b->holder)) at = f->center(); }
             if (b->at == BoxAt::Truck) at = truckToWorld(truckSlot(b->slot));
@@ -849,9 +866,9 @@ void World::apply(int pi, const Cmd& c) {
         }
         case C::LoadTruck: {
             if (!held || !near(truck.pos, 4.5f)) return;
-            bool used[12] = {};
-            for (auto& b : boxes) if (b.at == BoxAt::Truck && b.slot < 12) used[b.slot] = true;
-            for (int i = 0; i < 12; i++) if (!used[i]) { held->at = BoxAt::Truck; held->slot = uint8_t(i); held->holder = 0; held->open = false; p.box = 0; emit(Ev::Drop, truck.pos); return; }
+            bool used[24] = {};
+            for (auto& b : boxes) if (b.at == BoxAt::Truck && b.slot < truckCap()) used[b.slot] = true;
+            for (int i = 0; i < truckCap(); i++) if (!used[i]) { held->at = BoxAt::Truck; held->slot = uint8_t(i); held->holder = 0; held->open = false; p.box = 0; emit(Ev::Drop, truck.pos); return; }
             toast("The truck bed is full", pi, true);
             break;
         }
@@ -1009,11 +1026,29 @@ void World::apply(int pi, const Cmd& c) {
         }
         case C::Unstick: if (Furn* f = findFurn(c.a); f && f->till.stuck && near(f->center(), 4)) { f->till.stuck = false; emit(Ev::Unstick, f->center()); } break;
         case C::Sweep: for (auto& l : litter) if (l.id == c.a && near(l.pos, 3)) { emit(Ev::Sweep, l.pos); gainXp(1); std::erase_if(litter, [&](const Litter& x) { return x.id == c.a; }); break; } break;
-        case C::EnterTruck: if (truck.driver < 0 && !held && !p.till && near(truck.pos, 4)) truck.driver = int8_t(pi); break;
-        case C::LeaveTruck: if (truck.driver == pi) { truck.driver = -1; truck.speed = 0; } break;
+        case C::EnterTruck: {  // the wheel if it is free, otherwise a passenger's place
+            int seat = freeSeat();
+            if (held || p.till || seatOf(pi) >= 0 || !near(truck.pos, 4)) return;
+            if (seat < 0) { toast("Every seat in the Hermit is taken", pi, true); return; }
+            if (seat == 0) truck.driver = int8_t(pi); else truck.pass[seat - 1] = int8_t(pi);
+            break;
+        }
+        case C::LeaveTruck: {  // a passenger getting out frees their place; the driver leaving parks the truck, and the passengers stay
+            int seat = seatOf(pi);
+            if (seat == 0) { truck.driver = -1; truck.speed = 0; }
+            else if (seat > 0) truck.pass[seat - 1] = -1;
+            break;
+        }
+        case C::BuyTruck:
+            if (bigTruck || bigPending) return;
+            if (level < TRUCK_UPGRADE_LEVEL) { toast("Reach a higher shop level first", pi, true); return; }
+            if (!spend(TRUCK_UPGRADE_PRICE, pi)) return;
+            today.other += TRUCK_UPGRADE_PRICE; emit(Ev::Coins, {});
+            if (truckEmpty()) upgradeTruck(); else { bigPending = true; toast("Paid. The long bed goes on once the Hermit is empty."); }
+            break;
         case C::DriveTruck:
             if (truck.driver != pi || !std::isfinite(c.x + c.z + c.yaw + c.y + c.pitch)) return;
-            truck.pos = {clampv(c.x, -TOWN_X, TOWN_X), 0, clampv(c.z, QUAY_Z, 0.f)}; truck.yaw = c.yaw; truck.speed = c.y; truck.steer = c.pitch; truck.lamps = c.a;
+            truck.pos = {clampv(c.x, -TOWN_X, TOWN_X), 0, clampv(c.z, QUAY_Z, 0.f)}; truck.yaw = c.yaw; truck.speed = clampv(c.y, -4.f, 13.f); truck.steer = clampv(c.pitch, -.7f, .7f); truck.lamps = c.a != 0;
             break;
         case C::Horn: emit(Ev::Horn, p.pos, 1); break;
     }
