@@ -12,6 +12,5 @@ android/local.properties
 android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
 build-android/
 screens/
-phone-shots/
 apk/
 *.apk

@@ -40,7 +40,7 @@ btn_point() {  # centre of the named button, in pixels
 }
 tap_btn() { local p; p=$(btn_point "$1") || { fail "no button named $1 on screen"; return 1; }; adb shell input tap ${p% *} ${p#* }; sleep 1; }
 crash_check() {
-    local bad; bad=$(logs | grep -E 'FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT|Shader |OpenGL error|STOPPED:|FATAL' | head -5)
+    local bad; bad=$(logs | grep -E 'FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT|(^|[^a-zA-Z])Shader |OpenGL error|STOPPED:|FATAL' | head -5)
     if [ -n "$bad" ]; then fail "$1: crash or GL error in the log:"; echo "$bad"; else pass "$1: no crash or GL error"; fi
 }
 

@@ -1,6 +1,5 @@
 #include "render.h"
 
-#include <algorithm>
 #include <cstdio>
 #include <numeric>
 
@@ -433,34 +432,8 @@ void Renderer::flushUi() {
     glBindVertexArray(uiVao); glBindBuffer(GL_ARRAY_BUFFER, uiVbo); glBufferData(GL_ARRAY_BUFFER, int64_t(uiV.size() * sizeof(UiVertex)), uiV.data(), GL_STREAM_DRAW); glDrawArrays(GL_TRIANGLES, 0, int(uiV.size())); glDisable(GL_BLEND); uiV.clear();
 }
 
-// A PNG with stored (uncompressed) deflate blocks, so no compression library is needed; CI zips the artifact anyway.
-static void pngChunk(std::vector<uint8_t>& out, const char* type, const std::vector<uint8_t>& data) {
-    auto be = [&](uint32_t v) { for (int s = 24; s >= 0; s -= 8) out.push_back(uint8_t(v >> s)); };
-    be(uint32_t(data.size())); size_t at = out.size(); out.insert(out.end(), type, type + 4); out.insert(out.end(), data.begin(), data.end());
-    uint32_t c = 0xFFFFFFFFu; for (size_t i = at; i < out.size(); i++) { c ^= out[i]; for (int k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1; }
-    be(c ^ 0xFFFFFFFFu);
-}
-static bool writePng(const std::string& path, const std::vector<uint8_t>& rgb, int w, int h) {
-    std::vector<uint8_t> raw; raw.reserve(size_t(h) * (size_t(w) * 3 + 1));
-    for (int y = h - 1; y >= 0; y--) { raw.push_back(0); raw.insert(raw.end(), rgb.begin() + size_t(y) * size_t(w) * 3, rgb.begin() + size_t(y + 1) * size_t(w) * 3); }
-    std::vector<uint8_t> z{0x78, 0x01}; uint32_t a = 1, b = 0;
-    for (uint8_t v : raw) { a = (a + v) % 65521; b = (b + a) % 65521; }
-    for (size_t i = 0; i < raw.size(); i += 65535) {
-        uint16_t n = uint16_t(std::min<size_t>(65535, raw.size() - i)); bool last = i + n == raw.size();
-        z.push_back(last ? 1 : 0); z.push_back(uint8_t(n)); z.push_back(uint8_t(n >> 8)); z.push_back(uint8_t(~n)); z.push_back(uint8_t(~n >> 8));
-        z.insert(z.end(), raw.begin() + long(i), raw.begin() + long(i + n));
-    }
-    for (int s = 24; s >= 0; s -= 8) z.push_back(uint8_t((b << 16 | a) >> s));
-    std::vector<uint8_t> out{137, 80, 78, 71, 13, 10, 26, 10}, ihdr;
-    for (uint32_t v : {uint32_t(w), uint32_t(h)}) for (int s = 24; s >= 0; s -= 8) ihdr.push_back(uint8_t(v >> s));
-    ihdr.insert(ihdr.end(), {8, 2, 0, 0, 0});  // 8 bits a channel, RGB, no interlace
-    pngChunk(out, "IHDR", ihdr); pngChunk(out, "IDAT", z); pngChunk(out, "IEND", {});
-    FILE* f = fopen(path.c_str(), "wb"); if (!f) return false; bool ok = fwrite(out.data(), 1, out.size(), f) == out.size(); return fclose(f) == 0 && ok;
-}
-
 bool Renderer::saveImage(const std::string& path) {
     std::vector<uint8_t> px(size_t(winW) * size_t(winH) * 3); glBindFramebuffer(GL_FRAMEBUFFER, 0); glReadBuffer(GL_BACK); glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadPixels(0, 0, winW, winH, GL_RGB, GL_UNSIGNED_BYTE, px.data());
-    if (path.size() > 4 && path.compare(path.size() - 4, 4, ".png") == 0) return writePng(path, px, winW, winH);
     FILE* f = fopen(path.c_str(), "wb"); if (!f) return false; fprintf(f, "P6\n%d %d\n255\n", winW, winH);
     for (int y = winH - 1; y >= 0; y--) fwrite(&px[size_t(y) * size_t(winW) * 3], 1, size_t(winW) * 3, f);
     return fclose(f) == 0;

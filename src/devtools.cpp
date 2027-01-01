@@ -1,7 +1,6 @@
 // Screenshots of set scenes, and a play-through driven by the same key and mouse state a person produces.
 #include <algorithm>
 #include <cstdio>
-#include <filesystem>
 
 #include "game.h"
 
@@ -31,30 +30,6 @@ int bench(Game& g) {
     return 0;
 }
 
-// Phone-size pictures of the touch layout (2400 x 1080): the HUD cards, the two round buttons and the stick, with a box in
-// hand, at a shelf, at the till and driving. Written as PNG files to dir.
-int phoneShots(Game& g, const std::string& dir) {
-    std::filesystem::create_directories(dir);
-    const int w = 2400, h = 1080; bool touch = g.touchControls;
-    g.setPhone(true);
-    auto shot = [&](const std::string& n, auto setup) {
-        g.world.newGame(); g.demo(g.world); g.world.players[0].active = true; g.screen = Screen::Play; g.panel = Panel::None; g.place = {}; g.freeze = true; g.hud = true; g.input = {}; g.input.focus = false; g.feet = {4, 0, 3}; g.time = 12; g.tab = Tab::Order; setup();
-        g.draw(w, h);  // sizes the canvas first, so the round buttons are laid out for this screen
-        for (int k = 0; k < 30; k++) g.update(1 / 30.f);  // the buttons fade in, and aiming finds its target
-        g.draw(w, h); g.render.saveImage(dir + "/" + n + ".png"); printf("%s\n", n.c_str()); fflush(stdout);
-    };
-    shot("walk", [&] { g.feet = {4, 0, 1.6f}; g.lookAtPoint({9, .9f, 8}); });
-    shot("carry", [&] { Box b; b.id = g.world.nextId++; b.prod = 1; b.count = 7; b.open = true; b.at = BoxAt::Player; b.holder = 1; g.world.boxes.push_back(b); g.world.players[0].box = b.id; g.feet = {2.8f, 0, 6.1f}; g.lookAtPoint({2.4f, 1.1f, 5}); });
-    shot("shelf", [&] {
-        Box b; b.id = g.world.nextId++; b.prod = 1; b.count = 7; b.open = true; b.at = BoxAt::Player; b.holder = 1; g.world.boxes.push_back(b); g.world.players[0].box = b.id;
-        Furn* shelf = nullptr; for (auto& f : g.world.furn) if (!shelf && f.kind == F_SHELF) shelf = &f;
-        if (shelf) { g.feet = shelf->toWorld({-.3f, 0, 1.3f}); g.lookAtPoint(shelf->toWorld(shelf->def().slots[0].pos + vec3{0, .15f, 0})); } });
-    shot("till", [&] { Furn& f = g.world.furn[0]; for (auto& s : g.world.staff) s.furn = 0; f.till = {}; f.till.phase = TillPhase::Scanning; int k = 0; for (int p : {0, 1, 4, 8, 14, 22, 28, 2, 6}) f.till.items.push_back({uint8_t(p), k++ < 3}); f.till.player = 0; g.world.players[0].till = f.id; Customer c; c.id = 90001; c.seed = 21; c.state = CS::Checkout; c.till = f.id; c.pos = f.toWorld(TILL_CUSTOMER); c.yaw = f.yaw() + PI; g.world.customers.push_back(c); f.till.cust = c.id; });
-    shot("drive", [&] { g.world.truck.driver = 0; g.world.truck.pos = {30, 0, -8}; g.world.truck.speed = 6; });
-    g.setPhone(touch);
-    return 0;
-}
-
 int selfTest(Game& g) {
     int bad = 0; auto check = [&](bool ok, const std::string& what) { printf("%s  %s\n", ok ? "ok  " : "FAIL", what.c_str()); fflush(stdout); bad += !ok; }; World& w = g.world; g.set.bob = false;
     auto step = [&](float sec, auto each) { for (float t = 0; t < sec; t += 1 / 60.f) { each(); g.update(1 / 60.f); g.input.endFrame(); } }; auto wait = [&](float s) { step(s, [] {}); }; auto press = [&](int k) { g.input.pressed[k] = g.input.down[k] = true; g.update(1 / 60.f); g.input.endFrame(); g.input.down[k] = false; g.input.focus = true; }; auto click = [&](int b = 0) { g.input.mpressed[b] = g.input.mdown[b] = true; g.update(1 / 60.f); g.input.endFrame(); g.input.mdown[b] = false; }; auto stand = [&](vec3 p, vec3 at) { g.feet = p; g.lookAtPoint(at); wait(.1f); };
@@ -76,6 +51,5 @@ int selfTest(Game& g) {
     stand({6, 0, 3}, {6, 1.6f, 14}); step(6, [&] { g.input.down['W'] = true; }); g.input.down['W'] = false; check(g.feet.z < w.area().d * CELL && g.feet.z > 3.2f, "walls stop you at z " + std::to_string(g.feet.z)); w.minute = DAY_END + 1; w.open = false; stand({3.4f, 0, 1.3f}, SIGN_POS); press('E'); wait(.1f); check(w.dayOver && g.panel == Panel::Summary, "E on the sign ends the day");
     // two copies of the game talking over a real socket
     { Net host, guest; std::string e; check(host.host(e), "co-op host starts " + e); World hw, gw; hw.players[0].active = true; RoomFinder look; double by = platform::now() + 3; hw.shopName = "GULL & CO"; hw.players[0].name = "Skipper"; while (look.rooms().empty() && platform::now() < by) { host.hostPoll(hw); look.poll(); } check(look.rooms().size() == 1 && look.rooms()[0].shop == "GULL & CO" && look.rooms()[0].host == "Skipper" && look.rooms()[0].players == 1 && look.rooms()[0].compatible, "the shop is found without an address"); if (look.rooms().empty()) return 1; check(guest.join(look.rooms()[0], "Tester", 3, e), "guest connects " + e); std::vector<Event> ev; bool alive = true; for (int k = 0; k < 80 && alive; k++) { host.hostPoll(hw); hw.tick(1 / 30.f); host.hostSend(hw, hw.events); hw.events.clear(); alive = guest.guestPoll(gw, ev); if (k == 40) { Cmd c; c.type = C::ToggleOpen; guest.send(c); } if (k == 50) { Cmd c; c.type = C::Move; c.x = 5; c.z = -2; guest.send(c); } platform::now(); double t = platform::now() + .004; while (platform::now() < t) {} } check(alive && guest.me() == 1 && hw.players[1].name == "Tester", "guest is let in"); check(hw.open && gw.open, "a guest's command reaches the host and comes back"); check(std::fabs(gw.players[1].pos.x - 5) < .01f && gw.furn.size() == hw.furn.size(), "both see the same shop"); guest.stop(); for (int k = 0; k < 20; k++) { host.hostPoll(hw); double t = platform::now() + .002; while (platform::now() < t) {} } check(!hw.players[1].active, "leaving frees the place"); }
-    phoneShots(g, "phone-shots");  // the touch layout at phone size, uploaded by the Windows job
     printf(bad ? "%d checks FAILED\n" : "all checks passed\n", bad); return bad ? 1 : 0;
 }

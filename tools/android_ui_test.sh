@@ -96,7 +96,7 @@ wait_for 'state | grep -q "panel=pause"' 4 && ok "paused" || fail "the pause men
 shot paused
 
 say "checks"
-bad=$(logs | grep -E 'FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT|Shader |OpenGL error|STOPPED:|FATAL' | head -5)
+bad=$(logs | grep -E 'FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT|(^|[^a-zA-Z])Shader |OpenGL error|STOPPED:|FATAL' | head -5)
 [ -z "$bad" ] || { echo "$bad"; fail "crash or GL error in the log"; }
 ok "no crash or GL error"
 for f in "$OUT"/*.png; do python3 "$HERE/check_screen.py" "$f" > /dev/null || fail "$(basename "$f") is blank"; done

@@ -61,7 +61,6 @@ class Game {
 
     // phones: the app leaving and returning, and touch controls that press the same keys and clicks
     void suspend(); void resume(); int savedSlot() const { return slot; }
-    void setPhone(bool on) { touchControls = on; ui.touch = on; if (on) ui.density = 2.625f; }  // the phone layout on any screen, for pictures
     struct TouchButton { std::string label, name; int key = -1, mouse = -1; float x = 0, y = 0, w = 0, h = 0; bool primary = false, on = false, quiet = false; };
     bool touchControls = false, keyboardUp = false, wifiUp = false; std::vector<TouchButton> touchBtns; std::vector<bool> touchHeld;
     float pageOy = 0; unsigned pageKey = ~0u;  // how far the open screen is panned, and which screen it belongs to
