@@ -99,9 +99,13 @@ uint32_t gfx::renderbuffer(uint32_t fmt, int w, int h, int samples) {
 }
 
 bool Renderer::init() {
+    // the first GL error of the set-up, and the step that raised it, so a failure says where it came from
+    GLenum bad = GL_NO_ERROR; const char* where = "";
+    auto check = [&](const char* step) { if (bad == GL_NO_ERROR) if (GLenum e = glGetError()) { bad = e; where = step; } };
     if (lite) {
         phone = std::make_unique<Lite>();
         if (!phone->programs()) { phone.reset(); lite = false; platform::log("the phone renderer was refused, using the full one"); for (int e = 0; e < 16 && glGetError(); e++) {} }
+        check("the phone shaders");
     }
     platform::log(lite ? "renderer: phone" : "renderer: full");
     int most = 0; glGetIntegerv(GL_MAX_SAMPLES, &most); maxSamples = most;
@@ -135,7 +139,7 @@ bool Renderer::init() {
     // labels
     int w, h; std::vector<uint8_t> px;
     if (!platform::loadImage(platform::assetPath("labels.png"), w, h, px) || w != 4096 || h != 2560) platform::fatal("assets/labels.png is missing or damaged");
-    if (lite) labels = phone->buildArt(px, w);
+    if (lite) { labels = phone->buildArt(px, w); check("the phone art texture"); }
     else {
         glGenTextures(1, &labels); glBindTexture(GL_TEXTURE_2D_ARRAY, labels); glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 512, 512, 40, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr); glPixelStorei(GL_UNPACK_ROW_LENGTH, w);
         for (int k = 0; k < 40; k++) glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, k, 512, 512, 1, GL_RGBA, GL_UNSIGNED_BYTE, &px[(size_t(k / 8) * 512 * size_t(w) + size_t(k % 8) * 512) * 4]);
@@ -146,8 +150,8 @@ bool Renderer::init() {
 #endif
     }
 
-    buildFonts();
-    pUi = program("ui.vert", "ui.frag", false); pThumb = program("world.vert", "thumb.frag", false);
+    buildFonts(); check("the fonts");
+    pUi = program("ui.vert", "ui.frag", false); pThumb = program("world.vert", "thumb.frag", false); check("the interface shaders");
     if (!lite) {
         pWorld = program("world.vert", "world.frag", true); pDepth = program("world.vert", "depth.frag", false, "\n#define DEPTH_ONLY\n"); pMask = program("world.vert", "mask.frag", false, "\n#define DEPTH_ONLY\n");
         pSky = program("full.vert", "sky.frag", true); pAo = program("full.vert", "ssao.frag", false); pBlur = program("full.vert", "blur.frag", false); pBloom = program("full.vert", "bloom.frag", false); pPost = program("full.vert", "post.frag", false);
@@ -163,8 +167,10 @@ bool Renderer::init() {
     fa(0, 3, sizeof(TextVertex), 0); fa(1, 2, sizeof(TextVertex), 12); fa(2, 4, sizeof(TextVertex), 20); fa(3, 1, sizeof(TextVertex), 36);
     glGenVertexArrays(1, &uiVao); glBindVertexArray(uiVao); glGenBuffers(1, &uiVbo); glBindBuffer(GL_ARRAY_BUFFER, uiVbo);
     fa(0, 2, sizeof(UiVertex), 0); fa(1, 2, sizeof(UiVertex), 8); for (uint32_t k = 0; k < 4; k++) fa(2 + k, 4, sizeof(UiVertex), 16 + k * 16);
-    if (lite) phone->buffers(vbo, ibo); else { glGenQueries(1, &query); glGenQueries(8, stamps); }
-    return glGetError() == GL_NO_ERROR;
+    if (lite) { check("the phone buffers"); phone->buffers(vbo, ibo); } else { glGenQueries(1, &query); glGenQueries(8, stamps); }
+    check("the last buffers");
+    if (bad != GL_NO_ERROR) platform::log("OpenGL error " + std::to_string(bad) + " during set-up, at " + where);
+    return bad == GL_NO_ERROR;
 }
 
 void Renderer::buildShadows() {
