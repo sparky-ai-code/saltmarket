@@ -37,7 +37,7 @@ int host(const char* stopFile, const char* freezeFile, double seconds) {
     uint64_t bytesAtStart = 0; double lastMark = started; uint64_t bytesAtMark = 0;
     while (clock() < deadline && !exists(stopFile)) {
         net.hostPoll(w);
-        if (!frozen && exists(freezeFile)) { frozen = true; printf("HOST frozen\n"); fflush(stdout); }
+        if (!frozen && exists(freezeFile)) { frozen = true; printf("HOST frozen hash %016llx\n", (unsigned long long)shopHash(w)); fflush(stdout); }
         if (!frozen) { w.tick(1.f / 30); w.events.clear(); }
         if (++loop % 3 == 0) net.hostSend(w, none);  // about 10 state updates a second
         int guests = net.guests();

@@ -37,7 +37,7 @@ kill "$PID_g10" 2>/dev/null; wait "$PID_g10" 2>/dev/null
 touch lan.stop; wait "$HOST"; HOSTCODE=$?
 [ "$HOSTCODE" -eq 0 ] && grep -q "HOST PASS" host.log && pass "host finished" || fail "host exited with $HOSTCODE"
 
-HOSTHASH=$(grep -o 'HOST final hash [0-9a-f]*' host.log | awk '{print $4}')
+HOSTHASH=$(grep -o 'HOST frozen hash [0-9a-f]*' host.log | awk '{print $4}')  # the shop as it was when frozen
 HASHES=$(grep -ho 'GUEST g[0-9]* HASH [0-9a-f]*' g*.log | awk '{print $4}' | sort -u)
 COUNT=$(grep -ho 'GUEST g[0-9]* HASH' g*.log | wc -l)
 if [ "$COUNT" -eq 8 ] && [ "$(echo "$HASHES" | wc -l)" -eq 1 ] && [ "$HASHES" = "$HOSTHASH" ]; then
