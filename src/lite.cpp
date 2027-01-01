@@ -11,7 +11,7 @@
 
 using namespace gfx;
 
-constexpr int ART = 512, LAYERS = 52, LABELS = 40, MIPS = 10;
+constexpr int ART = 512, LAYERS = 52, LABELS = 40;
 constexpr uint32_t ART_UNIT = 0, BONE_UNIT = 1, FONT_UNIT = 2;
 
 // The values every shader of a frame shares, laid out as in lite.glsl.
@@ -120,38 +120,19 @@ static float noise(float u, float v, int cellsX, int cellsY, int seed) {
 // pixel. A pattern is a brightness, stored as the square root or so of two thirds of it, and repeats at its edges.
 uint32_t Renderer::Lite::buildArt(const std::vector<uint8_t>& px, int width) {
     glGenTextures(1, &art); bind(0, GL_TEXTURE_2D_ARRAY, art);
-#ifdef SM_GLES
-    const int format = GL_RGB565;
-#else
-    const int format = GL_RGB8;
-#endif
-    for (int m = 0; m < MIPS; m++) glTexImage3D(GL_TEXTURE_2D_ARRAY, m, format, ART >> m, ART >> m, LAYERS, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, nullptr);
+    // 32-bit colour with mipmaps made by the driver, like the PC labels: some phones read a 16-bit array as black
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, ART, ART, LAYERS, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_REPEAT); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_REPEAT);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
 
-    std::vector<uint8_t> pic(size_t(ART * ART * 3)); std::vector<uint16_t> out(size_t(ART * ART));
-    // 16-bit colour shows steps, so the rest is spread over neighbouring pixels by a fixed 4x4 pattern
-    static const int spread[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
-    auto send = [&](int layer, bool grey) {
-        for (int m = 0, n = ART; m < MIPS; m++, n >>= 1) {
-            for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
-                const uint8_t* c = &pic[size_t((y * n + x) * 3)]; const int d = spread[(y & 3) * 4 + (x & 3)] * 16 + 8;  // 0 to 1 in 256ths
-                int r = (c[0] * 31 * 256 / 255 + d) >> 8, g = (c[1] * 63 * 256 / 255 + d) >> 8, b = (c[2] * 31 * 256 / 255 + d) >> 8;
-                if (grey) { b = r; g = r << 1 | r >> 4; }  // patterns stay free of colour
-                out[size_t(y * n + x)] = uint16_t(r << 11 | g << 5 | b);
-            }
-            glTexSubImage3D(GL_TEXTURE_2D_ARRAY, m, 0, 0, layer, n, n, 1, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, out.data());
-            const int h = n / 2;  // the next size down, in place
-            for (int y = 0; y < h; y++) for (int x = 0; x < h; x++) for (int c = 0; c < 3; c++) {
-                const size_t a = size_t((y * 2 * n + x * 2) * 3 + c), b = a + size_t(n * 3);
-                pic[size_t((y * h + x) * 3 + c)] = uint8_t((pic[a] + pic[a + 3] + pic[b] + pic[b + 3] + 2) / 4);
-            }
-        }
+    std::vector<uint8_t> pic(size_t(ART * ART * 3)), out(size_t(ART * ART * 4), 255);
+    auto send = [&](int layer) {
+        for (size_t i = 0; i < size_t(ART * ART); i++) for (size_t c = 0; c < 3; c++) out[i * 4 + c] = pic[i * 3 + c];
+        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, ART, ART, 1, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
     };
     for (int k = 0; k < LABELS; k++) {
         for (int y = 0; y < ART; y++) for (int x = 0; x < ART; x++) { const uint8_t* c = &px[size_t((k / 8 * ART + y) * width + k % 8 * ART + x) * 4]; uint8_t* o = &pic[size_t((y * ART + x) * 3)]; o[0] = c[0]; o[1] = c[1]; o[2] = c[2]; }
-        send(k, false);
+        send(k);
     }
 
     // three sheets of clouds; the patterns below reuse the first one
@@ -162,10 +143,10 @@ uint32_t Renderer::Lite::buildArt(const std::vector<uint8_t>& px, int width) {
     auto line = [](float q, float w, float cells) { float f = std::fabs(q - std::round(q)), a = cells / ART * 1.2f; return 1 - smooth(w - a, w + a, f); };
     auto pattern = [&](int layer, auto f) {
         for (int y = 0; y < ART; y++) for (int x = 0; x < ART; x++) { float b = clampv(f((float(x) + .5f) / ART, (float(y) + .5f) / ART, x, y) / 1.5f, 0.f, 1.f); uint8_t v = uint8_t(std::pow(b, 1 / 2.2f) * 255 + .5f); uint8_t* o = &pic[size_t((y * ART + x) * 3)]; o[0] = o[1] = o[2] = v; }
-        send(layer, true);
+        send(layer);
     };
     auto cells = [](float q, int n) { int i = int(std::floor(q)) % n; return i < 0 ? i + n : i; };
-    std::fill(pic.begin(), pic.end(), uint8_t(255)); send(40, true);
+    std::fill(pic.begin(), pic.end(), uint8_t(255)); send(40);
     pattern(41, [&](float, float, int x, int y) { return .88f + .16f * cloud(x, y, 1) + .07f * cloud(x, y, 5); });  // plaster
     pattern(42, [&](float u, float v, int, int) {  // roof tiles: each row's lower edge lies over the next
         float a = u * 16, b = v * 16, r = b - std::floor(b), c = a - std::floor(a) - .5f;
@@ -187,8 +168,8 @@ uint32_t Renderer::Lite::buildArt(const std::vector<uint8_t>& px, int width) {
     });
     pattern(49, [&](float u, float v, int x, int y) { float b = v * 4, a = u * 4 + .5f * float(cells(b, 4) & 1); return (.84f + .24f * chance(cells(a, 4), cells(b, 4), 50)) * (.84f + .3f * cloud(x, y, 1)) * (1 - .55f * std::max(line(a, .012f, 4), line(b, .016f, 4))); });  // paving slabs
     pattern(50, [&](float u, float, int, int) { return u < .5f ? 1.2f : .8f; });  // awning stripes
-    pic = clouds; send(51, false);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    pic = clouds; send(51);
+    glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
     return art;
 }
 
