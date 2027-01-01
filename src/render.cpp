@@ -78,8 +78,8 @@ static void u4f(uint32_t p, const char* n, vec4 v) { glUniform4f(glGetUniformLoc
 static void um4(uint32_t p, const char* n, const mat4& m, int count = 1) { glUniformMatrix4fv(glGetUniformLocation(p, n), count, GL_FALSE, m.m); }
 void gfx::bind(int unit, uint32_t target, uint32_t tex) { glActiveTexture(GL_TEXTURE0 + uint32_t(unit)); glBindTexture(target, tex); }
 uint32_t gfx::texture2D(int w, int h, uint32_t fmt, uint32_t base, uint32_t type, uint32_t filter) {
-    uint32_t t; glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D, t); glTexImage2D(GL_TEXTURE_2D, 0, int(fmt), w, h, 0, base, type, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, int(filter)); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, int(filter)); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    uint32_t t; glGenTextures(1, &t); platform::log("DIAG t1 " + std::to_string(glGetError())); glBindTexture(GL_TEXTURE_2D, t); platform::log("DIAG t2 " + std::to_string(glGetError())); glTexImage2D(GL_TEXTURE_2D, 0, int(fmt), w, h, 0, base, type, nullptr); platform::log("DIAG t3 fmt " + std::to_string(fmt) + " " + std::to_string(w) + "x" + std::to_string(h) + " err " + std::to_string(glGetError()));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, int(filter)); platform::log("DIAG t4 " + std::to_string(glGetError())); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, int(filter)); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); platform::log("DIAG t5 " + std::to_string(glGetError()));
     return t;
 }
 static void noColour() { GLenum none = GL_NONE; glDrawBuffers(1, &none); glReadBuffer(GL_NONE); }
