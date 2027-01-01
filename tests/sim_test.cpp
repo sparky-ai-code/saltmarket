@@ -190,7 +190,9 @@ static void testTruck() {
     CHECK(distinct == 24, "every bed place is different (%d)", distinct);
     int inHand = c.players[0].box; c.apply(0, cmd(C::TrashBox));
     CHECK(c.players[0].box == 0, "the box in hand goes to the bin (in hand %d, in the bed %d)", inHand, c.truckLoad());
-    c.apply(0, cmd(C::TakeBox, c.boxes.front().id));
+    // a new World starts with five boxes on the floor, so pick one that is in the bed
+    int inBed = 0; for (auto& b : c.boxes) if (b.at == BoxAt::Truck) { inBed = b.id; break; }
+    c.apply(0, cmd(C::TakeBox, inBed));
     CHECK(c.truckLoad() == 23 && c.players[0].box != 0, "a box comes out of the bed (%d left, in hand %d)", c.truckLoad(), c.players[0].box);
     // the normal Hermit still carries twelve
     World n; n.truck.pos = {30, 0, -8}; n.players[0].active = true; n.players[0].pos = {30, 0, -9.5f};
