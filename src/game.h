@@ -66,7 +66,7 @@ class Game {
     float pageOy = 0; unsigned pageKey = ~0u;  // how far the open screen is panned, and which screen it belongs to
     std::string stateLine(); std::string buttonsLine();  // what the emulator test reads from the log; positions are in 1/100 metre
     int touchRole[10] = {}, touchIndex[10] = {}, stickSlot = -1; float stickX = 0, stickY = 0; bool touchKeys[256] = {}, touchMice[3] = {};
-    float touchAlpha[2] = {}, stickDirX = 0, stickDirY = 0, stickHold = 0; int stickId = -1; std::string touchLast[2];  // the round buttons' fade, and the stick's last push
+    float touchAlpha[2] = {}, stickDirX = 0, stickDirY = 0, stickHold = 0; int stickId = -1, buttonHits = 0; std::string touchLast[2];  // the round buttons' fade, and the stick's last push
     void touchFrame(); void touchDraw(); void placeForTest(const std::string& spot); void setKey(int k, bool on); void setMouse(int b, bool on); std::vector<TouchButton> touchLayout(); void touchActions(TouchButton& a, TouchButton& b);
     Target target; vec3 feet{4, 0, -2.6f}; float yaw = 0, pitch = 0; struct { bool on = false; int kind = 0, moveId = 0, rot = 0, gx = 0, gz = 0; bool ok = false; const char* why = ""; } place;
     bool driving() const { return world.truck.driver == myIndex(); }

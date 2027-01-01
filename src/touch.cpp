@@ -125,7 +125,7 @@ void Game::touchFrame() {
             float cx = t.x / s, cy = t.y / s; int hit = -1;
             for (size_t b = 0; b < touchBtns.size() && hit < 0; b++) if (touchBtns[b].on && inside(touchBtns[b], cx, cy)) hit = int(b);
             touchIndex[i] = hit;
-            if (hit >= 0) touchRole[i] = ROLE_BUTTON;
+            if (hit >= 0) { touchRole[i] = ROLE_BUTTON; buttonHits++; }
             else if (pointer) touchRole[i] = ROLE_POINTER;
             else if (cx < ui.W * .5f) {
                 if (stickSlot < 0) { stickSlot = i; stickId = t.id; stickX = cx; stickY = cy; touchRole[i] = ROLE_STICK; } else touchRole[i] = ROLE_NONE;
@@ -231,7 +231,7 @@ std::string Game::stateLine() {
                       " till=" + std::to_string(phase) + " total=" + std::to_string(total) + " card=" + std::to_string(int(till && till->till.card)) +" drv=" + std::to_string(int(world.truck.driver)) +
                       " tx=" + hundredths(world.truck.pos.x) + " tz=" + hundredths(world.truck.pos.z) + " mem=" + std::to_string(int(platform::residentMb())) +
                       " draws=" + std::to_string(render.drawn) + " tris=" + std::to_string(render.tris) + " level=" + std::to_string(set.quality) +
-                      " stick=" + std::to_string(int(stickSlot >= 0)) + " walkkey=" + std::to_string(int(input.down['W']));
+                      " stick=" + std::to_string(int(stickSlot >= 0)) + " walkkey=" + std::to_string(int(input.down['W'])) + " hits=" + std::to_string(buttonHits) + " mouse=" + std::to_string(int(touchMice[0]));
     if (ground) out += " bx=" + hundredths(ground->pos.x) + " by=" + hundredths(ground->pos.y) + " bz=" + hundredths(ground->pos.z);
     if (shelf) {
         vec3 front = shelf->toWorld({-.3f, 0, 1.3f}), aim = shelf->toWorld(shelf->def().slots[0].pos);

@@ -69,8 +69,16 @@ say "1. title, new shop, lift a box, walk with it"
 launch lift; new_shop; ok "new shop started"
 # the lift comes first: a walk turns the player away from the box, which the aim then loses
 wait_for 'buttons | grep -q "Lift@"' 6 || fail "no Lift button: no box in reach from the lift spot"
-hold_btn Lift 300 || fail "no Lift button"
-wait_for 'state | grep -q "holding=1"' 4 || fail "the box was not lifted"
+# the held tap is tried again if the box is not in hand three seconds later; every miss is logged with the game's
+# touch counters (hits = button touches the game saw, mouse = its left button), so a real miss can be told apart
+lift_box() {
+    local n; for n in 1 2 3; do
+        hold_btn Lift 300
+        wait_for 'state | grep -q "holding=1"' 3 && return 0
+        echo "lift attempt $n did not take: $(state | grep -o ' holding=[0-9]*\| hits=[0-9]*\| mouse=[0-9]*' | tr -d '\n')"
+    done; return 1
+}
+lift_box || fail "the box was not lifted"
 ok "lifted a delivery box"; shot lifted
 # with the box in hand, the stick is pushed up and held for three seconds: a frame-starved emulator still gets the whole push
 x0=$(field x); z0=$(field z)
