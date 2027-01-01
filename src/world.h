@@ -16,7 +16,7 @@ constexpr float DAY_START = 8 * 60, DAY_END = 21 * 60;
 constexpr float MINUTES_PER_SECOND = 1.25f;
 // The long Hermit: a fitting bought at the office once per shop. It is the mid-game goal, after the
 // knock-through at level 8 and before the second one at level 12.
-constexpr int TRUCK_UPGRADE_PRICE = 650000, TRUCK_UPGRADE_LEVEL = 10;
+constexpr int TRUCK_UPGRADE_PRICE = 500000, TRUCK_UPGRADE_LEVEL = 10;
 
 enum class BoxAt : uint8_t { Ground, Player, Staff, Rack, Truck };
 struct Box {
