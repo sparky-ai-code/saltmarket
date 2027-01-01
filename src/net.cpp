@@ -123,9 +123,10 @@ struct Net::Peer {
         out.erase(out.begin(), out.begin() + long(sent)); this->sent += sent;
         if (now() - heard > SILENCE) dead = true;  // a PC that slept or lost Wi-Fi never says goodbye
     }
+    // Messages that arrived before the connection closed are still read, so a refusal or a last state is not lost.
     bool next(Msg& t, Archive& a, uint32_t limit) {
-        if (dead || in.size() < 5) return false;
-        uint32_t n; memcpy(&n, in.data(), 4); if (n < 1 || n > limit) { dead = true; return false; }
+        if (in.size() < 5) return false;
+        uint32_t n; memcpy(&n, in.data(), 4); if (n < 1 || n > limit) { dead = true; in.clear(); return false; }
         if (in.size() < 4 + size_t(n)) return false;
         t = Msg(in[4]); a = {}; a.reading = true; a.buf.assign(in.begin() + 5, in.begin() + 4 + long(n)); in.erase(in.begin(), in.begin() + 4 + long(n));
         return true;

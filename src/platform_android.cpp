@@ -1,6 +1,7 @@
 // Android 5.0 and later: a NativeActivity with OpenGL ES 3.0, sound through AAudio (Android 8+) or OpenSL ES, the
 // APK's assets, and JNI for the few services only Java has. Nothing newer than API 21 is linked: later calls are looked
 // up at run time.
+#include <aaudio/AAudio.h>  // declarations only: AAudio is looked up at run time
 #include <android/asset_manager.h>
 #include <android/bitmap.h>
 #include <android/configuration.h>

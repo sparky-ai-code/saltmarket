@@ -44,7 +44,8 @@ int host(const char* stopFile, const char* freezeFile, double seconds) {
         if (guests != lastGuests) { lastGuests = guests; printf("HOST guests=%d players=%d\n", guests, 1 + guests); fflush(stdout); }
         if (clock() - lastMark >= 5) {  // bytes per second per guest, over the last few seconds
             uint64_t now = net.bytesSent(); double dt = clock() - lastMark;
-            printf("HOST bytes-per-second-per-guest %.0f (guests %d)\n", double(now - bytesAtMark) / dt / std::max(1, net.guests()), net.guests());
+            double sentBytes = now >= bytesAtMark ? double(now - bytesAtMark) : 0;  // guests that left take their count with them
+            printf("HOST bytes-per-second-per-guest %.0f (guests %d)\n", sentBytes / dt / std::max(1, net.guests()), net.guests());
             fflush(stdout); lastMark = clock(); bytesAtMark = now;
         }
         nap(33);
@@ -75,7 +76,7 @@ int guest(const char* name, const char* address, const char* command) {
     Net net; std::string err;
     if (!net.join(room, name, 3, err)) { printf("GUEST %s FAIL %s\n", name, err.c_str()); return 1; }
     const char* freezeFile = std::getenv("LAN_FREEZE");  // the host's freeze file, shared through the environment
-    World w; std::vector<Event> ev; bool sent = false, announced = false; double frozenAt = 0; bool frozen = false;
+    World w; std::vector<Event> ev; bool sent = false, announced = false; double frozenAt = 0, lastMove = 0; bool frozen = false;
     while (clock() < deadline + 120) {
         if (!net.guestPoll(w, ev)) {
             std::string why = net.ending();
@@ -91,6 +92,9 @@ int guest(const char* name, const char* address, const char* command) {
         }
         if (sent && !announced && w.players[size_t(net.me())].active && std::fabs(w.players[size_t(net.me())].pos.x - float(net.me()) * .8f) < .05f) {
             announced = true; printf("GUEST %s moved to x %.1f\n", name, w.players[size_t(net.me())].pos.x); fflush(stdout);
+        }
+        if (sent && clock() - lastMove > .2) {  // a phone or PC sends its position every 50 ms; the host drops silent guests
+            lastMove = clock(); Cmd move; move.type = C::Move; move.x = float(net.me()) * .8f; move.z = -2; net.send(move);
         }
         if (command && std::strcmp(command, "until-killed") == 0) nap(20);
         else if (sent && freezeFile && exists(freezeFile)) {
