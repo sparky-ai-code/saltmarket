@@ -23,6 +23,9 @@ class Ui {  // immediate-mode widgets on a canvas 900 units tall
     Renderer* r = nullptr; Input* in = nullptr; float s = 1, W = 1600, H = 900; bool active = true; std::string hot, focus; float clip[4] = {0, 0, 1e5f, 1e5f}; bool clicked = false;
     // phones: one unit is one dp, the page can be panned by `oy`, and touch targets are at least 48 dp
     bool touch = false; float density = 2.625f, oy = 0, maxY = 0, contentH = 0; std::vector<std::array<float, 4>> pans, prevPans;  // pans: scroll lists this frame, in page units
+    // zoom shrinks what is drawn and hit from the point (zx, zy) by k; the phone HUD cards and till panels use it
+    float zk = 1, zx = 0, zy = 0; void zoom(float k, float x = 0, float y = 0) { zk = k; zx = x; zy = y; }
+    float zX(float x) const { return zx + (x - zx) * zk; } float zY(float y) const { return zy + (y - zy) * zk; }
     void begin(Renderer& rr, Input& i, int w, int h);
     void rect(float x, float y, float w, float h, uint32_t c, float a = 1, float rad = 0, float border = 0, float blur = 0);
     void card(float x, float y, float w, float h, uint32_t c = 0xFBF4E4, float rad = 14);
@@ -36,7 +39,7 @@ class Ui {  // immediate-mode widgets on a canvas 900 units tall
     bool slider(const std::string& id, float x, float y, float w, float& v, float lo, float hi);
     bool field(const std::string& id, float x, float y, float w, float h, std::string& v, size_t maxLen);
     void setClip(float x, float y, float w, float h); void noClip();
-    float width(const std::string& t, float size, FontId f = FONT_UI) const { return r->textWidth(t, size, f); }
+    float width(const std::string& t, float size, FontId f = FONT_UI) const { return r->textWidth(t, size * zk, f) / zk; }
     float mx() const { return in->mx / s; }
     float my() const { return in->my / s + oy; }
 };
@@ -58,12 +61,13 @@ class Game {
 
     // phones: the app leaving and returning, and touch controls that press the same keys and clicks
     void suspend(); void resume(); int savedSlot() const { return slot; }
-    struct TouchButton { std::string label, name; int key = -1, mouse = -1; float x = 0, y = 0, w = 0, h = 0; bool primary = false; };
+    struct TouchButton { std::string label, name; int key = -1, mouse = -1; float x = 0, y = 0, w = 0, h = 0; bool primary = false, on = false, quiet = false; };
     bool touchControls = false, keyboardUp = false, wifiUp = false; std::vector<TouchButton> touchBtns; std::vector<bool> touchHeld;
     float pageOy = 0; unsigned pageKey = ~0u;  // how far the open screen is panned, and which screen it belongs to
     std::string stateLine(); std::string buttonsLine();  // what the emulator test reads from the log; positions are in 1/100 metre
     int touchRole[10] = {}, touchIndex[10] = {}, stickSlot = -1; float stickX = 0, stickY = 0; bool touchKeys[256] = {}, touchMice[3] = {};
-    void touchFrame(); void touchDraw(); void setKey(int k, bool on); void setMouse(int b, bool on); std::vector<TouchButton> touchLayout();
+    float touchAlpha[2] = {}, stickDirX = 0, stickDirY = 0, stickHold = 0; int stickId = -1, buttonHits = 0; std::string touchLast[2];  // the round buttons' fade, and the stick's last push
+    void touchFrame(); void touchDraw(); void placeForTest(const std::string& spot); void setKey(int k, bool on); void setMouse(int b, bool on); std::vector<TouchButton> touchLayout(); void touchActions(TouchButton& a, TouchButton& b);
     Target target; vec3 feet{4, 0, -2.6f}; float yaw = 0, pitch = 0; struct { bool on = false; int kind = 0, moveId = 0, rot = 0, gx = 0, gz = 0; bool ok = false; const char* why = ""; } place;
     bool driving() const { return world.truck.driver == myIndex(); }
     bool riding() const { return world.seatOf(myIndex()) > 0; }  // a passenger: sits, looks about, gets out

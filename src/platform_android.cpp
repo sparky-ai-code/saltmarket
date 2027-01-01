@@ -355,13 +355,13 @@ bool decodePng(const std::string& name, int& w, int& h, std::vector<uint8_t>& ou
     return ok;
 }
 
-std::string intentMode() {
+std::string intentExtra(const std::string& key) {
     JNIEnv* env = jni(); if (!env) return "";
     jclass ctx = env->GetObjectClass(act->clazz);
     jobject intent = env->CallObjectMethod(act->clazz, env->GetMethodID(ctx, "getIntent", "()Landroid/content/Intent;")); clearJava(env);
     if (!intent) return "";
     jmethodID extra = env->GetMethodID(env->GetObjectClass(intent), "getStringExtra", "(Ljava/lang/String;)Ljava/lang/String;"); clearJava(env);
-    jstring value = extra ? static_cast<jstring>(env->CallObjectMethod(intent, extra, env->NewStringUTF("saltmarket.mode"))) : nullptr; clearJava(env);
+    jstring value = extra ? static_cast<jstring>(env->CallObjectMethod(intent, extra, env->NewStringUTF(key.c_str()))) : nullptr; clearJava(env);
     if (!value) return "";
     const char* c = env->GetStringUTFChars(value, nullptr); std::string s = c; env->ReleaseStringUTFChars(value, c);
     return s;
@@ -539,7 +539,8 @@ bool takeSuspend() { bool v = suspendPending; suspendPending = false; return v; 
 bool takeResume() { bool v = resumePending; resumePending = false; return v; }
 bool takeLowMemory() { bool v = lowMemory; lowMemory = false; return v; }
 unsigned contextGeneration() { return generation; }
-std::string launchMode() { return intentMode(); }
+std::string launchMode() { return intentExtra("saltmarket.mode"); }
+std::string launchExtra(const std::string& key) { return intentExtra(key); }
 float residentMb() {
     long pages = 0, rss = 0; FILE* f = fopen("/proc/self/statm", "r");
     if (!f) return 0;

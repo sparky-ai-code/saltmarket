@@ -1,6 +1,6 @@
 # Saltmarket
 
-A little grocery on the quay. Run a harbour-town shop in first person: stock the shelves, set prices, work the checkout, hire a crew and drive the delivery truck. Play alone or with up to three friends on the same network.
+A little grocery on the quay. Run a harbour-town shop in first person: stock the shelves, set prices, work the checkout, hire a crew and drive the delivery truck. Play alone or with up to nine friends on the same network (ten players in a room, phones and PCs together).
 
 ![The street, the shop floor, the quay at night and the truck](docs/screenshots.png)
 
@@ -12,18 +12,19 @@ You need Windows 10 or 11 and a graphics driver with OpenGL 3.3. The program isn
 
 ### Android
 
-Open `Saltmarket-android.apk` from the latest CI run (Actions, then the CI run, then the `Saltmarket-android` download) on your phone and allow installs from that source. You need Android 8.0 (API 26) or later with OpenGL ES 3.0, on an arm64 or x86_64 phone. The game starts in landscape. The APK is signed with a debug key unless a release key is supplied to the build.
+Open `Saltmarket-android.apk` from the latest CI run (Actions, then the CI run, then the `Saltmarket-android` download) on your phone and allow installs from that source. You need Android 5.0 (API 21) or later with OpenGL ES 3.0, on a 32-bit or 64-bit ARM phone (x86_64 for the emulator). The game starts in landscape. The APK is signed with a debug key unless a release key is supplied to the build.
 
 The phone starts on the lightest graphics. Settings, then Graphics, changes it. Saves stay on the phone.
 
 ### Touch controls
 
-- Left half: a stick that appears where you touch. Push it to walk, or to drive the Hermit.
+- Left half: a joystick. Push it to walk, or to drive the Hermit; push it to the edge to run. Its faint home ring sits bottom left.
 - Right half: drag to look.
-- Buttons in the bottom right show only what you can do right now, with their names, for example **Use**, **Tap** (lift, put on a shelf, hold to stock), **Alt tap** (take back), **Set down**, **Toss**, **Open**, **Move**, **Turn**, **Clear**, **Office**. Bottom left: **Pause** and **Run** (hold).
-- In the truck the buttons are **Brake**, **Lamps**, **Horn**, **View** and **Use** (get out).
-- Menus, the office computer and the till take taps and drags, as a mouse would. Dragging scrolls.
-- Typing a name opens the phone's keyboard. Android's Back button works like Esc.
+- Two round buttons bottom right. A is the main action and B the other one, and their words change with what you look at: **Lift**, **Stock** (hold), **Set down**, **Open**, **Set price**, **Sweep** (hold), **Serve**, **Computer**, **Move**, **Take back**, **Turn**, **Place**, **Step away** and more. A fades out when it has nothing to do.
+- The money card (top left) is a tap for the office; the clock card (top right) is a tap to pause. Android's Back button also pauses, and works like Esc.
+- Driving: the joystick steers and drives, **Brake** is A and **Get out** is B. The lamps come on by themselves in the dark.
+- Menus, the office computer and the till take taps and drags, as a mouse would. Dragging scrolls. The price screen has **Clear label** for an empty shelf.
+- Not on a phone: horn, camera view and tossing a box. Typing a name opens the phone's keyboard.
 
 Several fingers work at once, so you can walk and look at the same time.
 
@@ -57,7 +58,7 @@ The office sells the long Hermit, a four-wheel pickup with a longer bed: 24 boxe
 
 ## Playing together
 
-Up to four people on the same network can run a shop together.
+Up to ten people (the host and nine friends) on the same network can run a shop together, on PCs and phones.
 
 1. The host opens a shop, presses **Esc** and picks **Invite friends**.
 2. Friends pick **Join a friend**. The shop appears in the list by itself.
@@ -91,14 +92,24 @@ It needs the SDK platform 36, build-tools 36.0.0, NDK 27.0.12077973 and CMake 3.
 
 ### What CI tests
 
-- Simulation checks on Linux and Windows, and the LAN test between two processes on Linux.
-- A Windows build with MinGW-w64, then the game's self-test on Mesa software OpenGL.
-- An Android APK, checked for both ABIs, the assets and the signature.
-- The APK on an x86_64 emulator with KVM: the in-app self-test, then the real screens driven by touch (menus, office, pause, walking, looking, background, force-stop and relaunch with the save), with picture and crash checks.
+On every push:
 
-### Not tested on a real phone
+- Simulation checks on Linux.
+- Ten separate processes in one room on Linux: discovery, join, a killed guest's slot taken by a newcomer, an eleventh player refused, and one shared shop state.
+- A Windows build with MinGW-w64, the simulation checks, and the game's self-test on Mesa software OpenGL.
+- An Android APK, checked for minSdk 21, the three ABIs, the assets, the signature and the API 21 symbols.
+- An x86_64 emulator with KVM: a new shop, a short walk, lifting a box, stocking a shelf, opening the shop and pausing, with no crash or OpenGL error and non-blank pictures. The player starts each step at its spot with the debug extra `saltmarket.spot`; the buttons are real taps.
 
-The emulator runs in software, so frame rates and graphics quality on real phones are unmeasured. The emulator test does not lift or stock boxes by touch, and it does not play with a phone and a PC on the same network. Menu buttons are about 25 dp tall on a 6-inch phone; only the in-game buttons meet the 48 dp target. The soft keyboard was not tested on a device.
+By hand (`full-tests.yml`): the long emulator run with selling, driving, typing a shop name, backgrounding, force-stop and relaunch.
+
+### Not tested
+
+- **Real phones.** The emulator runs in software, so frame rates, graphics quality and touch feel on real phones are unmeasured. The frame-rate counter in Settings is there to check this on a phone.
+- **Old phones.** The minimum is Android 5.0 with OpenGL ES 3.0 on a 32 or 64-bit ARM phone with about 1 GB of RAM. No emulator run on Android 5.0 or on an 800x480 screen, and no memory measurement on a phone.
+- **Phone and PC together.** Not automated: the emulator cannot reach PC discovery, and no Wine run between Windows and Linux is in CI.
+- **Selling, driving, typing a name, background and force-stop** are in the manual workflow, not the per-push checks.
+- **Menus on a 6-inch phone.** Menu buttons are at least 48 dp; the layout was checked on one emulator screen only.
+- **Soft keyboard.** Not tested on a device.
 
 To rebuild the art:
 

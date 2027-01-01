@@ -214,4 +214,5 @@ bool takeSuspend() { return false; }
 bool takeResume() { return false; }
 unsigned contextGeneration() { return 0; }
 std::string launchMode() { return ""; }
+std::string launchExtra(const std::string&) { return ""; }
 }  // namespace platform
