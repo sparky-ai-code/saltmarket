@@ -40,12 +40,21 @@ void Game::drawFurn(const World& w, const Furn& f, bool marked) {
     }
 }
 
-void Game::drawTruck(const World& w) {
-    const Truck& t = w.truck; static float spin = 0; spin += t.speed * frameDt / .28f; float sway = std::sin(time * 23) * (t.driver >= 0 ? .0022f : 0); vec3 p = t.pos + vec3{0, sway, 0}; float yaw = t.yaw; if (!driving()) p = glide(-50, p, yaw, &yaw);
-    mat4 m = mat4::translate(p) * mat4::rotY(yaw) * mat4::rotZ(clampv(t.steer * t.speed * .010f, -.05f, .05f)); DrawItem d{mTruck, makeInst(m)}; list.opaque.push_back(d); if (target.kind == Target::Truck && me().box) list.marked.push_back(d); list.glass.push_back({mTruckGlass, makeInst(m)});
-    for (vec3 q : {vec3{0, .28f, 1.12f}, vec3{-.60f, .28f, -1.0f}, vec3{.60f, .28f, -1.0f}}) list.opaque.push_back({mWheel, makeInst(m * mat4::translate(q) * mat4::rotY(q.z > 0 ? t.steer : 0) * mat4::rotX(spin))});
-    list.opaque.push_back({mSteer, makeInst(m * mat4::translate({0, 1.16f, 1.02f}) * mat4::rotX(-.55f + PI) * mat4::rotZ(t.steer * 2.5f))}); render.text3d("HERMIT", m * mat4::translate({0, .64f, -1.664f}) * mat4::rotY(PI), .085f, 0x22384F, FONT_BOLD);
-    for (auto& b : w.boxes) if (b.at == BoxAt::Truck) drawBox(b, m * mat4::translate(World::truckSlot(b.slot)), target.kind == Target::Box && target.id == b.id);
+mat4 Game::drawTruck(const World& w) {
+    const Truck& t = w.truck; static float spin = 0; spin += t.speed * frameDt / (w.bigTruck ? .34f : .28f); float sway = std::sin(time * 23) * (t.driver >= 0 ? .0022f : 0); vec3 p = t.pos + vec3{0, sway, 0}; float yaw = t.yaw; if (!driving()) p = glide(-50, p, yaw, &yaw);
+    mat4 m = mat4::translate(p) * mat4::rotY(yaw) * mat4::rotZ(clampv(t.steer * t.speed * .010f, -.05f, .05f));
+    if (w.bigTruck) {  // the long Hermit: its tailgate, lettering and lamps are parts of the model
+        DrawItem d{mPickup, makeInst(m)}; list.opaque.push_back(d); if (target.kind == Target::Truck && me().box) list.marked.push_back(d); list.glass.push_back({mPickupGlass, makeInst(m)});
+        list.opaque.push_back({mPickupHead, makeInst(m)}); list.opaque.push_back({mPickupTail, makeInst(m)}); list.opaque.push_back({mPickupGate, makeInst(m * mat4::translate({0, .80f, -2.405f}))});
+        for (float x : {.84f, -.84f}) for (float z : {1.5f, -1.5f}) list.opaque.push_back({mPickupWheel, makeInst(m * mat4::translate({x, .34f, z}) * mat4::rotY(z > 0 ? t.steer : 0) * mat4::rotX(spin))});
+        list.opaque.push_back({mPickupSteer, makeInst(m * mat4::translate({0, 1.32f, .62f}) * mat4::rotX(-.55f + PI) * mat4::rotZ(t.steer * 2.5f))});
+    } else {
+        DrawItem d{mTruck, makeInst(m)}; list.opaque.push_back(d); if (target.kind == Target::Truck && me().box) list.marked.push_back(d); list.glass.push_back({mTruckGlass, makeInst(m)});
+        for (vec3 q : {vec3{0, .28f, 1.12f}, vec3{-.60f, .28f, -1.0f}, vec3{.60f, .28f, -1.0f}}) list.opaque.push_back({mWheel, makeInst(m * mat4::translate(q) * mat4::rotY(q.z > 0 ? t.steer : 0) * mat4::rotX(spin))});
+        list.opaque.push_back({mSteer, makeInst(m * mat4::translate({0, 1.16f, 1.02f}) * mat4::rotX(-.55f + PI) * mat4::rotZ(t.steer * 2.5f))}); render.text3d("HERMIT", m * mat4::translate({0, .64f, -1.664f}) * mat4::rotY(PI), .085f, 0x22384F, FONT_BOLD);
+    }
+    for (auto& b : w.boxes) if (b.at == BoxAt::Truck) drawBox(b, m * mat4::translate(w.truckSlot(b.slot)), target.kind == Target::Box && target.id == b.id);
+    return m;
 }
 
 void Game::scene(const World& w, bool first) {
@@ -72,10 +81,18 @@ void Game::scene(const World& w, bool first) {
         mat4 hand = people.add(list, l, p, y, q); if (const Box* b = w.findBox(s.box)) drawBox(*b, mat4::translate(p + forward(y) * .43f + vec3{0, .90f, 0}) * mat4::rotY(y), false); if (s.job == Job::Sweep && s.busy) { (void)hand; list.opaque.push_back({mBroom, makeInst(mat4::translate(p + forward(y) * .4f + vec3{std::sin(time * 6) * .08f, 0, 0}) * mat4::rotY(y) * mat4::rotX(-.25f))}); }
         if (distXZ(p, cam.pos) < 4.5f && first) { mat4 m = mat4::translate(p + vec3{0, 1.88f, 0}) * mat4::rotY(cam.yaw + PI); render.text3d(s.name, m, .075f, 0xFFF3D0, FONT_BOLD, .5f, 0, .85f); }
     }
-    for (int i = 0; i < MAX_PLAYERS; i++) { const Player& p = w.players[size_t(i)]; if (!p.active || (first && i == myIndex()) || w.truck.driver == i) continue; Look l = lookFor(uint32_t(p.look) * 77 + 5); l.apron = true; l.accent = 0xE8735A; float y; vec3 at = glide(-1 - i, p.pos, p.yaw, &y); if (first && distXZ(at, cam.pos) < .5f) continue; Pose q; q.phase = p.phase; q.t = time; q.headPitch = p.pitch * .6f; static float last[MAX_PLAYERS]; static float still[MAX_PLAYERS]; if (std::fabs(p.phase - last[i]) > .001f) still[i] = 0; else still[i] += frameDt; last[i] = p.phase; q.moving = still[i] < .15f; q.carry = p.box; people.add(list, l, at, y, q); if (const Box* b = w.findBox(p.box)) drawBox(*b, mat4::translate(at + forward(y) * .43f + vec3{0, .90f, 0}) * mat4::rotY(y), false); bubble(at, p.name, 0xFFF3D0); }
-    if (w.truck.driver >= 0 && !(first && driving() && cabView)) { const Player& p = w.players[size_t(w.truck.driver)]; Look l = lookFor(uint32_t(p.look) * 77 + 5); l.apron = true; l.accent = 0xE8735A; Pose q; q.sit = true; q.t = time; float y = w.truck.yaw; vec3 at = w.truck.pos + forward(y) * .46f + vec3{0, .40f, 0}; people.add(list, l, at, y, q); }
+    for (int i = 0; i < MAX_PLAYERS; i++) { const Player& p = w.players[size_t(i)]; if (!p.active || (first && i == myIndex()) || w.seatOf(i) >= 0) continue; Look l = lookFor(uint32_t(p.look) * 77 + 5); l.apron = true; l.accent = 0xE8735A; float y; vec3 at = glide(-1 - i, p.pos, p.yaw, &y); if (first && distXZ(at, cam.pos) < .5f) continue; Pose q; q.phase = p.phase; q.t = time; q.headPitch = p.pitch * .6f; static float last[MAX_PLAYERS]; static float still[MAX_PLAYERS]; if (std::fabs(p.phase - last[i]) > .001f) still[i] = 0; else still[i] += frameDt; last[i] = p.phase; q.moving = still[i] < .15f; q.carry = p.box; people.add(list, l, at, y, q); if (const Box* b = w.findBox(p.box)) drawBox(*b, mat4::translate(at + forward(y) * .43f + vec3{0, .90f, 0}) * mat4::rotY(y), false); bubble(at, p.name, 0xFFF3D0); }
     for (auto& l : w.litter) { DrawItem d{mLitter[l.look % 3], makeInst(mat4::translate(l.pos) * mat4::rotY(float(l.id)))}; list.opaque.push_back(d); if (target.kind == Target::Litter && mark == l.id) list.marked.push_back(d); }
-    drawTruck(w);
+    mat4 tm = drawTruck(w);
+    // the driver and the two passengers sit in the cab, moving with the Hermit; your own body is hidden from your own cab view
+    for (int s = 0; s < 3; s++) {
+        int i = s == 0 ? w.truck.driver : w.truck.pass[s - 1];
+        if (i < 0 || (first && i == myIndex() && (riding() || (driving() && cabView)))) continue;
+        const Player& p = w.players[size_t(i)]; Look l = lookFor(uint32_t(p.look) * 77 + 5); l.apron = true; l.accent = 0xE8735A;
+        Pose q; q.sit = true; q.t = time;
+        if (s) { q.headPitch = clampv(p.pitch * .5f, -.6f, .6f); q.headYaw = clampv(wrapAngle(p.yaw - w.truck.yaw), -1.2f, 1.2f); }  // a passenger looks about; the driver watches the road
+        vec3 at = xform(tm, w.seatLocal(s)); people.add(list, l, at, w.truck.yaw, q); bubble(at + vec3{0, -.45f, 0}, p.name, 0xFFF3D0);
+    }
     // signs
     mat4 out = mat4::rotY(PI); std::string name = w.shopName; float shine = .25f + 1.5f * smooth(18.5f * 60, 20 * 60, w.minute) * float(w.lights);
     render.text3d(name, mat4::translate({SHOP_W / 2, 2.99f, -.155f}) * out, .66f, 0xFFF1D6, FONT_SIGN, shine, SHOP_W - 1.5f); render.text3d("ORDERS   &   DELIVERIES", mat4::translate({DEPOT_POS.x, 4.31f, -.03f}) * out, .5f, 0xFFF1D6, FONT_SIGN, shine);

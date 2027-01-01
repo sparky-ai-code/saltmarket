@@ -27,6 +27,7 @@ void Game::init(bool snd) {
     const char* fu[] = {"shelf", "fridge", "produce", "freezer", "rack", "till", "selfco", "desk", "palm", "bin", "tank", "lantern"}; for (int i = 0; i < F_COUNT; i++) furnMesh[i] = render.mesh(fu[i]);
     mBoxC = render.mesh("box_closed"); mBoxO = render.mesh("box_open"); mTag = render.mesh("tag"); mSwitch = render.mesh("switch"); for (int i = 0; i < 3; i++) mLitter[i] = render.mesh("litter" + std::to_string(i));
     mBag = render.mesh("bag"); mBasket = render.mesh("basket"); mTruck = render.mesh("truck"); mTruckGlass = render.mesh("truck_glass"); mWheel = render.mesh("wheel"); mSteer = render.mesh("steering"); mCrab = render.mesh("crab"); mFridgeG = render.mesh("fridge_glass"); mFreezerG = render.mesh("freezer_glass"); mTankG = render.mesh("tank_glass"); mBroom = render.mesh("broom");
+    mPickup = render.mesh("pickup_body"); mPickupGlass = render.mesh("pickup_glass"); mPickupHead = render.mesh("pickup_head"); mPickupTail = render.mesh("pickup_tail"); mPickupWheel = render.mesh("pickup_wheel"); mPickupSteer = render.mesh("pickup_steering"); mPickupGate = render.mesh("pickup_tailgate");
     thumbs(); demo(title); if (sound) audio::init();
 }
 
@@ -87,7 +88,7 @@ void Game::simulate(float dt) {
 
 void Game::collide(vec3& p, float r) const {
     auto walls = world.solids(); for (auto& b : world.boxes) if (b.at == BoxAt::Ground && b.rest) { AABB a = world.boxBounds(b); if (a.hi.y > .2f && a.lo.y < 1.4f) walls.push_back(a); }
-    if (!driving()) { float c = std::fabs(std::cos(world.truck.yaw)), s = std::fabs(std::sin(world.truck.yaw)); vec3 t = world.truck.pos; float hx = .62f * c + 1.5f * s, hz = .62f * s + 1.5f * c; walls.push_back({{t.x - hx, 0, t.z - hz}, {t.x + hx, 1.8f, t.z + hz}}); }
+    if (!driving()) { float c = std::fabs(std::cos(world.truck.yaw)), s = std::fabs(std::sin(world.truck.yaw)); vec3 t = world.truck.pos; float hw = world.truckHalfW(), hl = world.truckHalfL(), hx = hw * c + hl * s, hz = hw * s + hl * c; walls.push_back({{t.x - hx, 0, t.z - hz}, {t.x + hx, 1.8f, t.z + hz}}); }
     for (int pass = 0; pass < 3; pass++) {
         for (auto& a : walls) {
             if (a.lo.y > 1.7f || a.hi.y < .15f) continue;
@@ -109,18 +110,37 @@ void Game::walk(float dt) {
 
 void Game::drive(float dt) {
     Truck& t = world.truck; float gas = float(input.down['W']) - float(input.down['S']), turn = float(input.down['A']) - float(input.down['D']);
-    if (gas > 0) t.speed += (t.speed < 0 ? 12.f : 5.5f * (1 - t.speed / 13)) * dt; else if (gas < 0) t.speed -= (t.speed > 0 ? 11.f : 4.f) * dt; else t.speed *= std::exp(-dt * .9f);
-    if (input.down[K_SPACE]) t.speed *= std::exp(-dt * 5); t.speed = clampv(t.speed, -4.f, 13.f); if (!gas && std::fabs(t.speed) < .08f) t.speed = 0;
-    t.steer += (turn * (.58f / (1 + std::fabs(t.speed) * .16f)) - t.steer) * (1 - std::exp(-dt * 7));
-    float ny = wrapAngle(t.yaw + t.speed / 2.05f * std::tan(t.steer) * dt); vec3 np = t.pos + forward(ny) * (t.speed * dt), f = forward(ny), push; 
-    for (float o : {.85f, -.95f}) { vec3 c = np + f * o, q = c; collide(q, .66f); if (q.z > KERB_Z + 3.4f) q.z = KERB_Z + 3.4f; push += q - c; }
+    // the long Hermit is heavier and longer: it gets going more slowly (much more with a full bed), tops out lower and turns wider
+    const bool big = world.bigTruck; const float top = big ? 11.f : 13.f, pull = big ? .6f / (1 + .025f * float(world.truckLoad())) : 1.f;
+    if (gas > 0) t.speed += (t.speed < 0 ? 12.f : 5.5f * pull * (1 - t.speed / top)) * dt; else if (gas < 0) t.speed -= (t.speed > 0 ? 11.f : 4.f) * dt; else t.speed *= std::exp(-dt * .9f);
+    if (input.down[K_SPACE]) t.speed *= std::exp(-dt * 5); t.speed = clampv(t.speed, -4.f, top); if (!gas && std::fabs(t.speed) < .08f) t.speed = 0;
+    const float lock = big ? .48f : .58f;
+    t.steer += (turn * (lock / (1 + std::fabs(t.speed) * .16f)) - t.steer) * (1 - std::exp(-dt * 7));
+    float ny = wrapAngle(t.yaw + t.speed / (big ? 3.f : 2.05f) * std::tan(t.steer) * dt); vec3 np = t.pos + forward(ny) * (t.speed * dt), f = forward(ny), push; 
+    const float front = big ? 1.6f : .85f, back = big ? -1.6f : -.95f, girth = big ? .9f : .66f;
+    for (float o : {front, back}) { vec3 c = np + f * o, q = c; collide(q, girth); if (q.z > KERB_Z + 3.4f) q.z = KERB_Z + 3.4f; push += q - c; }
     if (length(push) > .002f) { float hit = std::fabs(t.speed); np += push; t.speed *= std::exp(-dt * 9); if (hit > 3 && sound && holdT <= 0) { audio::play(Snd::Drop, std::min(1.f, hit * .1f)); holdT = .5f; } } holdT -= dt;
     // people on the road make you brake
-    for (auto& c : world.customers) { vec3 d = c.pos - np; float ah = dot(d, f), si = std::fabs(d.x * f.z - d.z * f.x); if (si < 1.1f && ah * (t.speed >= 0 ? 1 : -1) > 0 && std::fabs(ah) < 2.6f) { t.speed = 0; np = t.pos; } }
-    t.pos = {np.x, 0, np.z}; t.yaw = ny; if (touchControls) t.lamps = world.minute < 6 * 60 || world.minute > 18.5f * 60; else if (input.pressed['L']) t.lamps = !t.lamps;  // a phone's lamps come on by themselves in the dark if (input.pressed['H']) send(C::Horn); if (input.pressed['V']) cabView = !cabView;
+    for (auto& c : world.customers) { vec3 d = c.pos - np; float ah = dot(d, f), si = std::fabs(d.x * f.z - d.z * f.x); if (si < (big ? 1.3f : 1.1f) && ah * (t.speed >= 0 ? 1 : -1) > 0 && std::fabs(ah) < (big ? 3.2f : 2.6f)) { t.speed = 0; np = t.pos; } }
+    t.pos = {np.x, 0, np.z}; t.yaw = ny; if (touchControls) t.lamps = world.minute < 6 * 60 || world.minute > 18.5f * 60; else if (input.pressed['L']) t.lamps = !t.lamps;  // a phone's lamps come on by themselves in the dark
+    if (input.pressed['H']) send(C::Horn); if (input.pressed['V']) cabView = !cabView;
     feet = t.pos + vec3{f.z, 0, -f.x} * 1.35f;
     Cmd c; c.type = C::DriveTruck; c.x = t.pos.x; c.z = t.pos.z; c.y = t.speed; c.yaw = t.yaw; c.pitch = t.steer; c.a = t.lamps; send(c);
     if (input.pressed['E'] && std::fabs(t.speed) < 2) { send(C::LeaveTruck); collide(feet, .25f); yaw = t.yaw; pitch = 0; }
+}
+
+// A passenger sits where their seat is, moving with the Hermit. The mouse looks about; E gets out on the seat's side.
+void Game::ride(float) {
+    target = {};
+    int seat = world.seatOf(myIndex());
+    if (seat <= 0) return;
+    float ty = 0; vec3 tp = glide(-50, world.truck.pos, world.truck.yaw, &ty);
+    if (input.pressed['E']) {
+        vec3 side = xform(mat4::rotY(ty), {seat == 1 ? -1.35f : 1.35f, 0, world.seatLocal(seat).z});
+        send(C::LeaveTruck); feet = tp + side; collide(feet, .25f); pitch = 0;
+        return;
+    }
+    feet = tp + xform(mat4::rotY(ty), world.seatLocal(seat));
 }
 
 // ---------------------------------------------------------------- aiming and doing
@@ -142,12 +162,17 @@ void Game::aim() {
         if (bi >= 0) { if (Box* b = world.rackBox(f.id, bi); b && !holding) offer(Target::Box, b->id, bi, t); else offer(Target::RackSlot, f.id, bi, t); continue; }
         offer(Target::Furniture, f.id, -1, t);
     }
-    if (!holding) for (auto& b : world.boxes) { if (b.at == BoxAt::Ground) offer(Target::Box, b.id, -1, rayBox(o, d, world.boxBounds(b)) - .02f); else if (b.at == BoxAt::Truck) { vec3 p = world.truckToWorld(World::truckSlot(b.slot)), s = PRODUCTS[b.prod].boxSize(); offer(Target::Box, b.id, -1, rayBox(o, d, {p - vec3{.3f, 0, .3f}, p + vec3{.3f, s.y, .3f}}) - .25f); } }
+    if (!holding) for (auto& b : world.boxes) { if (b.at == BoxAt::Ground) offer(Target::Box, b.id, -1, rayBox(o, d, world.boxBounds(b)) - .02f); else if (b.at == BoxAt::Truck) { vec3 p = world.truckToWorld(world.truckSlot(b.slot)), s = PRODUCTS[b.prod].boxSize(); offer(Target::Box, b.id, -1, rayBox(o, d, {p - vec3{.3f, 0, .3f}, p + vec3{.3f, s.y, .3f}}) - .25f); } }
     for (auto& l : world.litter) offer(Target::Litter, l.id, -1, rayBox(o, d, {l.pos - vec3{.16f, .01f, .16f}, l.pos + vec3{.16f, .10f, .16f}}));
     offer(Target::Sign, 0, -1, rayBox(o, d, {SIGN_POS - vec3{.42f, .2f, .12f}, SIGN_POS + vec3{.42f, .2f, .12f}}));
     offer(Target::Switch, 0, -1, rayBox(o, d, {SWITCH_POS - vec3{.09f, .10f, .05f}, SWITCH_POS + vec3{.09f, .10f, .05f}}));
     offer(Target::Skip, 0, -1, rayBox(o, d, {SKIP_POS - vec3{.8f, 0, .5f}, SKIP_POS + vec3{.8f, 1.15f, .5f}}));
-    if (world.truck.driver < 0) { mat4 inv = mat4::rotY(-world.truck.yaw); vec3 lo = xform(inv, o - world.truck.pos), ld = xform(inv, d); offer(Target::Truck, 0, -1, rayBox(lo, ld, {{-.7f, .2f, -1.66f}, {.7f, holding ? 1.6f : 1.05f, .15f}})); offer(Target::Truck, 1, -1, rayBox(lo, ld, {{-.65f, .1f, .15f}, {.65f, 1.85f, 1.5f}})); }
+    // the bed takes boxes at any time; the cab can be entered only while a seat is free
+    if (world.freeSeat() >= 0 || holding) {
+        mat4 inv = mat4::rotY(-world.truck.yaw); vec3 lo = xform(inv, o - world.truck.pos), ld = xform(inv, d); const bool big = world.bigTruck;
+        offer(Target::Truck, 0, -1, rayBox(lo, ld, big ? AABB{{-.95f, .2f, -2.55f}, {.95f, 1.6f, -.3f}} : AABB{{-.7f, .2f, -1.66f}, {.7f, holding ? 1.6f : 1.05f, .15f}}));
+        if (world.freeSeat() >= 0) offer(Target::Truck, 1, -1, rayBox(lo, ld, big ? AABB{{-.95f, .1f, -.3f}, {.95f, 1.95f, 2.55f}} : AABB{{-.65f, .1f, .15f}, {.65f, 1.85f, 1.5f}}));
+    }
     if (target.dist > block + .12f) target = {};
 }
 
@@ -226,11 +251,12 @@ void Game::update(float dt) {
     }
     finder.stop(); simulate(dt); if (screen != Screen::Play) return;
     if (net.mode() == Net::Mode::Guest) { if (net.me() < 1) return; if (!arrived) { arrived = true; feet = {4 + net.me() * 1.2f, 0, -4.2f}; } }  // side by side, not inside each other
-    bool till = me().till != 0, dr = driving(), looking = panel == Panel::None && !till;
+    bool till = me().till != 0, dr = driving(), rd = riding(), looking = panel == Panel::None && !till;
     if (looking && input.focus) { float k = .0021f * set.sens; if (dr && !cabView) { camYaw -= input.dx * k; camPitch = clampv(camPitch - input.dy * k, -.9f, .1f); } else { yaw = wrapAngle(yaw - input.dx * k); pitch = clampv(pitch - input.dy * k, -1.5f, 1.5f); } }
     if (panel == Panel::None) {
         if (till) tillInput();
         else if (dr) drive(dt);
+        else if (rd) ride(dt);
         else { walk(dt); if (place.on) { updatePlacement(); target = {}; } else { aim(); act(dt); if (input.pressed['B']) { tab = Tab::Fittings; panel = Panel::Computer; } if (input.pressed[K_TAB]) panel = Panel::Computer; } }
         if (input.pressed[K_ESC]) { panel = Panel::Pause; if (net.mode() != Net::Mode::Guest) saveNow(); }
     } else if (input.pressed[K_ESC] || (input.pressed[K_TAB] && panel == Panel::Computer && ui.focus.empty())) { if (panel == Panel::Settings) { panel = Panel::Pause; set.save(); } else if (panel != Panel::Summary) closePanel(); }
@@ -239,7 +265,8 @@ void Game::update(float dt) {
     // camera
     Furn* tf = world.findFurn(me().till); cam.fov = set.fov * PI / 180;
     if (tf) { vec3 p = tf->toWorld({.02f, 1.66f, -.62f}); float ty = tf->yaw(); cam.pos = mixf(cam.pos, p, 1 - std::exp(-dt * 12)); cam.yaw = turnToward(cam.yaw, ty, dt * 8); cam.pitch += (-.50f - cam.pitch) * (1 - std::exp(-dt * 12)); yaw = ty; }
-    else if (driving()) { Truck& t = world.truck; if (cabView) { cam.pos = t.pos + xform(mat4::rotY(t.yaw), {0, 1.48f, .62f}); cam.yaw = wrapAngle(t.yaw + camYaw); cam.pitch = pitch * .5f - .08f; camYaw = 0; } else { camYaw *= std::exp(-dt * (std::fabs(t.speed) > 2 ? .9f : 0.f)); float y = t.yaw + camYaw; vec3 want = t.pos + vec3{0, 1.35f, 0} - lookDir(y, camPitch) * 5.6f; want.y = std::max(want.y, .5f); want.z = std::min(want.z, -.5f); cam.pos = mixf(cam.pos, want, 1 - std::exp(-dt * 10)); cam.yaw = wrapAngle(y); cam.pitch = camPitch; } }
+    else if (driving()) { Truck& t = world.truck; if (cabView) { cam.pos = t.pos + xform(mat4::rotY(t.yaw), world.seatLocal(0) + vec3{0, 1.08f, .16f}); cam.yaw = wrapAngle(t.yaw + camYaw); cam.pitch = pitch * .5f - .08f; camYaw = 0; } else { camYaw *= std::exp(-dt * (std::fabs(t.speed) > 2 ? .9f : 0.f)); float y = t.yaw + camYaw; vec3 want = t.pos + vec3{0, 1.35f, 0} - lookDir(y, camPitch) * (world.bigTruck ? 7.6f : 5.6f); want.y = std::max(want.y, .5f); want.z = std::min(want.z, -.5f); cam.pos = mixf(cam.pos, want, 1 - std::exp(-dt * 10)); cam.yaw = wrapAngle(y); cam.pitch = camPitch; } }
+    else if (rd) { float ty = 0; vec3 tp = glide(-50, world.truck.pos, world.truck.yaw, &ty); cam.pos = tp + xform(mat4::rotY(ty), world.seatLocal(world.seatOf(myIndex())) + vec3{0, 1.08f, .16f}); cam.yaw = yaw; cam.pitch = pitch; }
     else { float b = set.bob ? std::sin(me().phase * 2 * PI / .82f) * .018f : 0; cam.pos = eye() + vec3{0, b, 0}; cam.yaw = yaw; cam.pitch = pitch; }
     if (sound) { audio::setMix(set.master, set.music, set.effects); audio::ambience(clampv(1 - smooth(-1.5f, 3, cam.pos.z), .15f, 1.f), world.truck.driver >= 0 ? (.12f + std::fabs(world.truck.speed) / 13) / (1 + distXZ(world.truck.pos, cam.pos) * .08f) : 0); if ((gullT -= dt) < 0) { static Rng r(4); gullT = r.range(9, 26); if (world.minute < 19 * 60) audio::play(Snd::Gull, cam.pos.z < 0 ? .4f : .10f, r.range(-.7f, .7f), r.range(.85f, 1.15f)); } }
     bool someone = false; auto closeTo = [&](vec3 p) { someone |= p.x > DOOR_X0 - .8f && p.x < DOOR_X1 + .8f && std::fabs(p.z) < 1.5f; }; for (auto& c : world.customers) if (c.state != CS::Passing) closeTo(c.pos); for (auto& s : world.staff) closeTo(s.pos); for (auto& p : world.players) if (p.active) closeTo(p.pos); closeTo(feet); door += ((someone ? 1.f : 0.f) - door) * (1 - std::exp(-dt * 6));

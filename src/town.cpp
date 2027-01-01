@@ -119,6 +119,6 @@ Lighting Town::light(const World& w, float minute, float) const {
     vec3 topD{.16f, .40f, .78f}, lowD{.58f, .76f, .88f}, topG{.24f, .30f, .55f}, lowG{1.0f, .62f, .42f}, topN{.010f, .018f, .048f}, lowN{.040f, .058f, .115f};
     l.skyTop = mixf(mixf(topD, topG, low), topN, l.night); l.skyLow = mixf(mixf(lowD, lowG, low * .85f), lowN, l.night); l.fog = mixf(l.skyLow, vec3{.6f, .7f, .78f} * (1 - l.night), .25f * (1 - l.night));
     l.lamps = lampPos; l.shop = w.lights ? 1.f : 0.f; l.shopSize = {w.area().w * CELL, SHOP_H, w.area().d * CELL}; l.exposure = mixf(1.02f, 1.28f, l.night);
-    if (w.truck.lamps) { vec3 f = forward(w.truck.yaw); vec3 p = w.truck.pos + f * 1.6f + vec3{0, .72f, 0}; l.beam = {p.x, p.y, p.z, 2.6f * (.35f + .65f * l.night)}; vec3 d = normalize(f + vec3{0, -.13f, 0}); l.beamDir = {d.x, d.y, d.z, 0}; }
+    if (w.truck.lamps) { vec3 f = forward(w.truck.yaw); vec3 p = w.truck.pos + f * (w.bigTruck ? 2.4f : 1.6f) + vec3{0, w.bigTruck ? .90f : .72f, 0}; l.beam = {p.x, p.y, p.z, 2.6f * (.35f + .65f * l.night)}; vec3 d = normalize(f + vec3{0, -.13f, 0}); l.beamDir = {d.x, d.y, d.z, 0}; }
     return l;
 }

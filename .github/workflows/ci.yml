@@ -23,9 +23,9 @@ jobs:
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target sim_test -j 4
-      - name: Run the day, staff, save and rules checks
+      - name: Run the day, staff, save, rules and truck checks
         run: |
-          for mode in day staff save rules; do
+          for mode in day staff save rules truck; do
             echo "== sim_test $mode"
             build/sim_test "$mode"
           done
@@ -68,10 +68,18 @@ jobs:
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build
+      - name: Keep the Windows game
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Saltmarket-windows
+          path: |
+            build/saltmarket.exe
+            assets/
+          if-no-files-found: error
       - name: Simulation tests
         shell: msys2 {0}
         run: |
-          for mode in day staff save rules; do
+          for mode in day staff save rules truck; do
             build/sim_test.exe "$mode" || exit 1
           done
       - name: Software OpenGL (Mesa llvmpipe, checked against its published SHA-256)
@@ -86,6 +94,22 @@ jobs:
         env:
           GALLIUM_DRIVER: llvmpipe
         run: build/saltmarket.exe --selftest
+      - name: Pictures of both Hermits with passengers and a full bed, on software OpenGL
+        shell: msys2 {0}
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          mkdir -p shots
+          build/saltmarket.exe --shots shots "truck,truck_passengers,truck_long_full" 1280 720
+      - name: Turn the pictures into PNG files
+        shell: pwsh
+        run: python tools/ppm_to_png.py shots
+      - name: Keep the Hermit pictures
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: hermit-shots
+          path: shots/*.png
+          if-no-files-found: error
 
   android-build:
     name: Android APK

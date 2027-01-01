@@ -390,6 +390,14 @@ Model.min_bevel = 0.
 m = model('broom', ao=0); m.cyl((0, .75, 0), .014, 1.2, OAK, 8); m.box((0, .14, 0), (.30, .05, .06), CORAL, .015); m.box((0, .06, 0), (.28, .13, .045), 0xE0C37E, .01, rough=1)
 m = model('reader', ao=0); m.box((0, 0, 0), (.09, .16, .03), CHAR, .014); m.box((0, .035, .0155), (.07, .055, .003), 0xA8E0C0, 0, emis=.6); [m.box((-.022 + c * .022, -.012 - r * .02, .0155), (.016, .013, .004), CREAM, .002) for r in range(4) for c in range(3)]
 
+# ------------------------------------------------------------------ the long Hermit, a four-wheel pickup (geometry in hermit_pickup.py)
+# Appended after everything else, so every model above keeps exactly the bytes it had.
+import hermit_pickup as hp
+for name, part in (('pickup_body', hp.pickup_body), ('pickup_glass', hp.pickup_glass), ('pickup_head', hp.pickup_headlamps),
+                   ('pickup_tail', hp.pickup_taillamps), ('pickup_wheel', hp.pickup_wheel), ('pickup_steering', hp.pickup_steering),
+                   ('pickup_tailgate', hp.pickup_tailgate)):
+    m = part(); m.name = name; models.append(m)
+
 # ------------------------------------------------------------------ write
 only = sys.argv[sys.argv.index('--') + 1:]; t0 = time.time()
 for k in models: k.bake_ao()

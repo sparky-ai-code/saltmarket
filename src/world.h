@@ -14,6 +14,9 @@ constexpr vec3 SIGN_POS = {2.35f, 1.6f, -.02f};  // open/closed sign in the wind
 constexpr vec3 SWITCH_POS = {5.45f, 1.25f, .17f};
 constexpr float DAY_START = 8 * 60, DAY_END = 21 * 60;
 constexpr float MINUTES_PER_SECOND = 1.25f;
+// The long Hermit: a fitting bought at the office once per shop. It is the mid-game goal, after the
+// knock-through at level 8 and before the second one at level 12.
+constexpr int TRUCK_UPGRADE_PRICE = 500000, TRUCK_UPGRADE_LEVEL = 10;
 
 enum class BoxAt : uint8_t { Ground, Player, Staff, Rack, Truck };
 struct Box {
@@ -90,6 +93,7 @@ struct Litter { int id = 0; vec3 pos; uint8_t look = 0; void io(Archive& a) { a.
 
 struct Truck {
     vec3 pos{-6, 0, -6.1f}; float yaw = PI / 2, speed = 0, steer = 0; int8_t driver = -1; bool lamps = false;
+    int8_t pass[2] = {-1, -1};  // two passengers, beside the driver. Saved from version 5 on, with the long bed's flags.
     void io(Archive& a) { a.all(pos, yaw, speed, steer, driver, lamps); }
 };
 
@@ -111,7 +115,7 @@ enum class C : uint8_t {
     Move, TakeBox, DropBox, OpenBox, RackBox, StockOne, UnstockOne, TrashBox, ClearLabel,
     PlaceNew, MoveFurn, SellFurn, SetPrice, Order, BuyLicence, Expand, Paint, Floor, Hire, Fire, StaffActive, RenameStaff, RenameShop,
     Loan, Repay, ToggleOpen, ToggleLights, EndDay, NextDay, ManTill, LeaveTill, Scan, TakePay, Unstick, Sweep,
-    EnterTruck, LeaveTruck, DriveTruck, LoadTruck, Horn
+    EnterTruck, LeaveTruck, DriveTruck, LoadTruck, Horn, BuyTruck
 };
 struct Cmd {
     C type = C::Move; int a = 0, b = 0, c = 0, d = 0; float x = 0, y = 0, z = 0, yaw = 0, pitch = 0; std::string s; std::vector<Want> list;
@@ -137,7 +141,8 @@ class NavGrid {
 };
 
 constexpr int MAX_PLAYERS = 10;  // the host and up to nine friends in one room
-constexpr uint32_t SAVE_VERSION = 4;  // also the network protocol: 4-player builds (3) cannot join 10-player rooms
+// Also the network protocol. 3 holds four players, 4 holds ten, 5 adds the long bed and the passengers' seats.
+constexpr uint32_t SAVE_VERSION = 5;
 
 class World {
   public:
@@ -156,6 +161,7 @@ class World {
     std::vector<Litter> litter;
     std::array<Player, MAX_PLAYERS> players;
     Truck truck;
+    bool bigTruck = false, bigPending = false;  // the long Hermit is fitted; its fitting waits for an empty cab
     DayStats today;
     std::vector<DayStats> history;
     int nextId = 1;
@@ -185,8 +191,17 @@ class World {
     bool canPlace(int kind, int gx, int gz, int rot, int ignoreId, const char** why = nullptr) const;
     std::vector<AABB> solids() const;       // walls and furniture, for players and boxes
     AABB boxBounds(const Box& b) const;
-    static vec3 truckSlot(int i);
+    vec3 truckSlot(int i) const;          // where box i of the bed sits, in the truck's own space
     vec3 truckToWorld(vec3 l) const;
+    int truckCap() const { return bigTruck ? 24 : 12; }
+    float truckHalfW() const { return bigTruck ? .9f : .62f; }
+    float truckHalfL() const { return bigTruck ? 2.5f : 1.5f; }
+    bool truckEmpty() const { return truck.driver < 0 && truck.pass[0] < 0 && truck.pass[1] < 0; }
+    // Seats: 0 is the driver, 1 and 2 are the passengers. -1 means nobody, or not in the truck at all.
+    int seatOf(int pi) const { return pi < 0 ? -1 : truck.driver == pi ? 0 : truck.pass[0] == pi ? 1 : truck.pass[1] == pi ? 2 : -1; }
+    int freeSeat() const { return truck.driver < 0 ? 0 : truck.pass[0] < 0 ? 1 : truck.pass[1] < 0 ? 2 : -1; }
+    vec3 seatLocal(int seat) const;       // the cushion under the seat, in the truck's own space
+    vec3 seatWorld(int seat) const { return truckToWorld(seatLocal(seat)); }
     int stockOnShelves(int prod) const;
     int stockInBoxes(int prod) const;
     int charm() const;
@@ -215,6 +230,7 @@ class World {
     void removeBox(int id);
     void finishDay();
     void deliver(const Order& o);
+    void upgradeTruck();  // fits the long bed; the boxes already in the bed keep their places
 
     bool follow(Agent& a, float speed, float dt);  // true on arrival
     bool go(Agent& a, vec3 to) { a.next = 0; return nav.path(a.pos, to, a.path); }

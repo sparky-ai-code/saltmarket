@@ -19,7 +19,7 @@ On foot
 In the Hermit (the truck)
   WASD drive, Space brake, L lamps, H horn, V view, E get out
 
-Playing with friends (up to 4, same network, same version of the game)
+Playing with friends (up to 10, PC and Android together, same network, same version of the game)
   Host: Esc, Invite friends.
   Friends: Join a friend, then pick the shop when it appears.
   If the pause menu says Windows is blocking friends, pick "Let friends in"

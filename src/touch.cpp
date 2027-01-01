@@ -58,6 +58,7 @@ void Game::touchActions(TouchButton& a, TouchButton& b) {
     }
     if (place.on) { put(a, place.moveId ? "Set down" : "Place", -1, 0); put(b, "Turn", 'R', -1); return; }
     if (driving()) { put(a, "Brake", K_SPACE, -1); put(b, "Get out", 'E', -1); return; }
+    if (riding()) { put(a, "Get out", 'E', -1); return; }
     const Box* held = world.findBox(me().box);
     Furn* f = target.kind == Target::Furniture || target.kind == Target::Slot || target.kind == Target::RackSlot ? world.findFurn(target.id) : nullptr;
     if (held) {
@@ -83,7 +84,7 @@ void Game::touchActions(TouchButton& a, TouchButton& b) {
         case Target::Sign: put(a, world.minute >= DAY_END && !world.open ? "End day" : world.open ? "Close" : "Open", 'E', -1); break;
         case Target::Switch: put(a, "Lights", 'E', -1); break;
         case Target::Litter: put(a, "Sweep", 'E', -1); break;
-        case Target::Truck: if (world.truck.driver < 0) put(a, "Drive", 'E', -1); break;  // someone else at the wheel: nothing to do
+        case Target::Truck: put(a, world.truck.driver < 0 ? "Drive" : "Ride along", 'E', -1); break;
         default: break;
     }
 }

@@ -52,7 +52,9 @@ If the picture looks wrong or stays slow, run `Safe mode.bat`, which uses the pl
 | B or Tab | Office computer |
 | Esc, F11 | Pause, full screen |
 
-In the truck: WASD to drive, Space to brake, L for lamps, H for the horn, V to change view and E to get out.
+In the truck: WASD to drive, Space to brake, L for lamps, H for the horn, V to change view and E to get out. E beside the Hermit takes the wheel if it is free, or else one of two passenger seats; a passenger looks about with the mouse and presses E to get out.
+
+The office sells the long Hermit, a four-wheel pickup with a longer bed: 24 boxes instead of 12, and the same two passenger seats. It goes on once the cab is empty.
 
 ## Playing together
 
