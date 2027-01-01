@@ -133,7 +133,7 @@ bool Renderer::init() {
     pText = program("text3d.vert", "text3d.frag", true); pUi = program("ui.vert", "ui.frag", false); pThumb = program("world.vert", "thumb.frag", false);
 
     // shadow maps. Outside the map the shaders answer "lit", so phones need no border colour.
-    auto shadowTex = [](uint32_t tgt, int s) { uint32_t t; glGenTextures(1, &t); glBindTexture(tgt, t); if (tgt == GL_TEXTURE_2D_ARRAY) glTexImage3D(tgt, 0, GL_DEPTH_COMPONENT24, s, s, 2, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr); else glTexImage2D(tgt, 0, GL_DEPTH_COMPONENT24, s, s, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+    auto shadowTex = [](uint32_t tgt, int s) { uint32_t t; glGenTextures(1, &t); glBindTexture(tgt, t); if (tgt == GL_TEXTURE_2D_ARRAY) glTexImage3D(tgt, 0, GL_DEPTH_COMPONENT24, s, s, 2, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr); else glTexImage2D(tgt, 0, GL_DEPTH_COMPONENT24, s, s, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
         for (uint32_t f : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) glTexParameteri(tgt, f, GL_LINEAR);
 #ifndef SM_GLES
         const float one[] = {1, 1, 1, 1}; glTexParameterfv(tgt, GL_TEXTURE_BORDER_COLOR, one); glTexParameteri(tgt, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER); glTexParameteri(tgt, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
@@ -218,7 +218,7 @@ void Renderer::buildTargets(int w, int h) {
     rw = W; rh = H; builtMsaa = quality.msaa;
     // the first colour format the driver can draw into: R11F, then RGBA16F, then plain RGBA8
     for (;;) {
-        hdrCol = texture2D(W, H, hdrFormat, baseOf(hdrFormat), typeOf(hdrFormat), GL_LINEAR); hdrDepth = texture2D(W, H, GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_FLOAT, GL_NEAREST); hdrFbo = target(hdrCol, hdrDepth);
+        hdrCol = texture2D(W, H, hdrFormat, baseOf(hdrFormat), typeOf(hdrFormat), GL_LINEAR); hdrDepth = texture2D(W, H, GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, GL_NEAREST); hdrFbo = target(hdrCol, hdrDepth);
         if (whole()) break;
         if (hdrFormat == GL_RGBA8) platform::fatal("The graphics driver rejected the render targets");
         kill(hdrCol); kill(hdrDepth); killF(hdrFbo); hdrFormat = hdrFormat == 0x8C3A ? GL_RGBA16F : GL_RGBA8; platform::log("colour format refused, trying format " + std::to_string(hdrFormat));
@@ -398,7 +398,7 @@ void Renderer::frame(DrawList& L, const Camera& cam, const Lighting& light, floa
 
 void Renderer::renderThumb(int slot, const std::vector<DrawItem>& items, vec3 lo, vec3 hi, float yaw, float pitch, const std::vector<vec4>& bones) {
     if (slot < 0 || slot >= THUMBS) return;
-    constexpr int S = THUMB * 3; uint32_t col = texture2D(S, S, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR), dep = texture2D(S, S, GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_FLOAT, GL_NEAREST), fbo = target(col, dep);
+    constexpr int S = THUMB * 3; uint32_t col = texture2D(S, S, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR), dep = texture2D(S, S, GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, GL_NEAREST), fbo = target(col, dep);
     std::vector<Inst> in; std::vector<int> me; for (auto& d : items) { in.push_back(d.inst); me.push_back(d.mesh); }
     vec3 mid = (lo + hi) * .5f, d = lookDir(yaw, pitch); mat4 v = lookAt(mid - d * 20, d, {0, 1, 0}); float ex = 0, ey = 0;
     for (int k = 0; k < 8; k++) { vec3 q = xform(v, {k & 1 ? lo.x : hi.x, k & 2 ? lo.y : hi.y, k & 4 ? lo.z : hi.z}); ex = std::max(ex, std::fabs(q.x)); ey = std::max(ey, std::fabs(q.y)); }
