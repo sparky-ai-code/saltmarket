@@ -18,7 +18,8 @@ buttons() { logs | grep -o 'buttons.*' | tail -1; }
 # the game's own lines and any crash, so a game that stopped at start-up says why (its "STOPPED:" line and fatal messages)
 app_log() {
     echo "game running: $(adb shell pidof com.saltmarket.game 2>/dev/null | tr -d '\r' || true)"
-    logs | grep -E '/Saltmarket|AndroidRuntime|FATAL|DEBUG|am_crash|am_proc_died|am_kill' | tail -150
+    logs | grep -E '/Saltmarket|AndroidRuntime|FATAL|DEBUG|am_crash|am_proc_died|am_kill' > "$OUT/game-log.txt"
+    head -40 "$OUT/game-log.txt"; echo '...'; tail -150 "$OUT/game-log.txt"
 }
 fail() { echo "FAIL: $*"; echo "last: $(state)"; echo "last: $(buttons)"; echo "--- the game's log:"; app_log; shot failed 2>/dev/null; exit 1; }
 ok() { echo "ok: $*"; }
