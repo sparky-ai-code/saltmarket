@@ -231,10 +231,13 @@ void Renderer::buildFonts() {
         }
         platform::closeFont(face);
     }
-    { GLint rl = -1, pb = -1, al = -1, at = -1; glGetIntegerv(GL_UNPACK_ROW_LENGTH, &rl); glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &pb); glGetIntegerv(GL_UNPACK_ALIGNMENT, &al); glGetIntegerv(GL_ACTIVE_TEXTURE, &at); platform::log("DIAG before fonts: row " + std::to_string(rl) + " unpackbuf " + std::to_string(pb) + " align " + std::to_string(al) + " active " + std::to_string(at) + " err " + std::to_string(glGetError())); }
-    fontTex = texture2D(ATLAS, ATLAS, GL_R8, GL_RED, GL_UNSIGNED_BYTE, GL_LINEAR); platform::log("DIAG tex2d err " + std::to_string(glGetError()));
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1); glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, ATLAS, ATLAS, 0, GL_RED, GL_UNSIGNED_BYTE, atlas.data()); platform::log("DIAG teximage err " + std::to_string(glGetError())); glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    glGenerateMipmap(GL_TEXTURE_2D); platform::log("DIAG mip err " + std::to_string(glGetError())); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    platform::log("DIAG start err " + std::to_string(glGetError()));
+    fontTex = texture2D(ATLAS, ATLAS, GL_R8, GL_RED, GL_UNSIGNED_BYTE, GL_LINEAR); platform::log("DIAG a err " + std::to_string(glGetError()));
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1); platform::log("DIAG b err " + std::to_string(glGetError()));
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, ATLAS, ATLAS, 0, GL_RED, GL_UNSIGNED_BYTE, atlas.data()); platform::log("DIAG c err " + std::to_string(glGetError()));
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4); platform::log("DIAG d err " + std::to_string(glGetError()));
+    glGenerateMipmap(GL_TEXTURE_2D); platform::log("DIAG e err " + std::to_string(glGetError()));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); platform::log("DIAG f err " + std::to_string(glGetError()));
 }
 
 void Renderer::buildTargets(int w, int h) {
