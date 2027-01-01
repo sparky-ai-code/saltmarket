@@ -40,7 +40,7 @@ jobs:
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target lan_test -j 4
-      - name: Ten processes in one room: discovery, join, a killed guest's slot, an eleventh refused, one shared state
+      - name: "Ten processes in one room: discovery, join, a killed guest slot, an eleventh refused, one shared state"
         timeout-minutes: 20
         run: bash tools/lan_room_test.sh "$PWD/build/lan_test" lan-room
       - name: Keep the LAN logs
