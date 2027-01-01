@@ -191,8 +191,8 @@ void Renderer::Lite::buffers(uint32_t vbo, uint32_t ibo) {
     glActiveTexture(GL_TEXTURE0); glBindVertexArray(0);
 }
 
-void Renderer::Lite::buildPicture(int w, int h, int smoothing) {
-    if (w == width && h == height && smoothing == samples) return;
+bool Renderer::Lite::buildPicture(int w, int h, int smoothing) {
+    if (w == width && h == height && smoothing == samples) return true;
     if (fbo) glDeleteFramebuffers(1, &fbo);
     if (picture) glDeleteTextures(1, &picture);
     if (depth) glDeleteRenderbuffers(1, &depth);
@@ -218,9 +218,10 @@ void Renderer::Lite::buildPicture(int w, int h, int smoothing) {
     if (!smoothed) {
         depth = renderbuffer(GL_DEPTH_COMPONENT24, w, h, 1);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, picture, 0); glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
-        if (!whole()) platform::fatal("The graphics driver rejected the picture to draw into");
+        if (!whole()) { platform::log("The graphics driver rejected the picture to draw into"); return false; }
     }
     platform::log("drawing at up to " + std::to_string(w) + "x" + std::to_string(h) + (smoothed ? ", smoothed" : ""));
+    return true;
 }
 
 // ---------------------------------------------------------------- a frame
@@ -278,7 +279,7 @@ void Renderer::frameLite(DrawList& L, const Camera& cam, const Lighting& light, 
     Lite& P = *phone; P.turn = (P.turn + 1) % Lite::RING;
     // the picture is as big as the quality allows; easing the resolution only uses less of it, so nothing is made again
     const float cap = quality.lines > 0 ? std::min(1.f, float(quality.lines) / float(std::min(winW, winH))) : 1.f;
-    P.buildPicture(std::max(64, int(float(winW) * cap)), std::max(64, int(float(winH) * cap)), quality.msaa);
+    if (!P.buildPicture(std::max(64, int(float(winW) * cap)), std::max(64, int(float(winH) * cap)), quality.msaa)) { phoneFailed = true; return; }
     rw = clampv(int(float(P.width) * quality.scale), 64, P.width); rh = clampv(int(float(P.height) * quality.scale), 64, P.height);
     mat4 proj = perspective(cam.fov, float(winW) / float(winH), .06f, seen.fogEnd > 0 ? seen.fogEnd + 30 : 600), view = lookAt(cam.pos, lookDir(cam.yaw, cam.pitch), {0, 1, 0}); vp = proj * view;
 

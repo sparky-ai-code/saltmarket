@@ -24,7 +24,7 @@ struct Renderer::Lite {
     void buildLevels(const std::vector<Mesh>& meshes, std::vector<Vertex>& v, std::vector<uint32_t>& idx);
     uint32_t buildArt(const std::vector<uint8_t>& labels, int width);
     void buffers(uint32_t vbo, uint32_t ibo);
-    void buildPicture(int w, int h, int smooth);
+    bool buildPicture(int w, int h, int smooth);
     void collect(const std::vector<DrawItem>& items, const View& seen, bool people);
     Run group();  // turns the collected entries into draw calls, nearest first
     void send(const std::vector<vec4>& bones);

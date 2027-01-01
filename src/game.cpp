@@ -23,7 +23,8 @@ void Settings::save() const {
 
 void Game::init(bool snd) {
     sound = snd; touchControls = platform::touchScreen(); ui.touch = touchControls; ui.density = platform::uiDensity() > 0 ? platform::uiDensity() : 2.625f;
-    if (!render.init()) platform::fatal("OpenGL could not be set up");
+    // a phone renderer that failed here leaves the game for main to build again with the full one
+    if (!render.init()) { if (!render.phoneFailed) platform::fatal("OpenGL could not be set up"); return; }
     town.init(render); people.init(render); Town::circles(posts);
     const char* sh[] = {"p_box", "p_bag", "p_can", "p_bottle", "p_carton", "p_jar", "p_tub", "p_eggs", "p_round", "p_leafy", "p_roll"}; for (int i = 0; i < 11; i++) shapeMesh[i] = render.mesh(sh[i]);
     const char* fu[] = {"shelf", "fridge", "produce", "freezer", "rack", "till", "selfco", "desk", "palm", "bin", "tank", "lantern"}; for (int i = 0; i < F_COUNT; i++) furnMesh[i] = render.mesh(fu[i]);
