@@ -143,6 +143,17 @@ jobs:
           name: Saltmarket-android
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+      - name: Build the phone measuring app (separate package, for FPS tests only)
+        run: |
+          gradle --project-dir android :app:assembleRelease -PsaltmarketPerf=true --no-daemon --console=plain
+          mkdir -p perf-apk
+          cp android/app/build/outputs/apk/release/app-release.apk perf-apk/Saltmarket-Test.apk
+      - name: Upload the phone measuring app
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Saltmarket-Test-android
+          path: perf-apk/Saltmarket-Test.apk
+          if-no-files-found: error
 
   android-emulator:
     name: Android emulator (x86_64, KVM, short test)

@@ -6,6 +6,8 @@ plugins {
 }
 
 def keystore = System.getenv('SALTMARKET_KEYSTORE')
+// -PsaltmarketPerf=true builds a separate test app (com.saltmarket.game.perf, labelled Saltmarket Test) for phone measurements.
+def perfTest = project.hasProperty('saltmarketPerf') && project.property('saltmarketPerf').toString() == 'true'
 
 android {
     namespace 'com.saltmarket.game'
@@ -40,6 +42,10 @@ android {
         release {
             minifyEnabled false
             signingConfig keystore ? signingConfigs.release : signingConfigs.debug
+            if (perfTest) {
+                applicationIdSuffix '.perf'
+                resValue 'string', 'app_name', 'Saltmarket Test'
+            }
         }
     }
 
